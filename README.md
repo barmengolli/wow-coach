@@ -43,7 +43,7 @@ Register-ScheduledTask -TaskName "WoW Coach" -Action $action -Trigger $when
 
 - **New season:** add it to the end of `data/seasons.json` with its start date, dungeon timers and raid instance IDs.
 - **A patch changes a cooldown, or you play a new spec:** edit `data/specs.json`. Specs without cooldowns listed still get everything else.
-- **Either file changed:** pull the change on your PC and run `node uploader/sync.mjs --all` to read every log again.
+- **Either file changed:** raise `VERSION` in `uploader/parser.mjs`. `sync.cmd` gets the change and reads every log again by itself.
 
 ## Work on it
 
