@@ -21,6 +21,8 @@ Reads your World of Warcraft combat logs, keeps a summary of every Mythic+ key a
 | `APP_PASSWORD` | What you'll type to open the site. Make it long. |
 | `UPLOAD_TOKEN` | Any long random text. The uploader uses it. |
 
+For the Rival page, also add `WCL_CLIENT_ID` and `WCL_CLIENT_SECRET` from Warcraft Logs, Settings, Web API. Everything else works without them.
+
 **3. Your PC.** You need Node 22 or newer and Git.
 
 ```powershell

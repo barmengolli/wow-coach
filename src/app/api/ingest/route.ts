@@ -15,7 +15,8 @@ function clean(input: unknown) {
   for (const k of MAYBE_NUMBER) { if (row[k] != null && !Number.isFinite(row[k])) return null; out[k] = row[k] ?? null; }
   for (const k of LIST) { if (!Array.isArray(row[k]) || row[k].length > 200) return null; out[k] = row[k]; }
   if (row.coach != null && (typeof row.coach !== 'object' || JSON.stringify(row.coach).length > 5000)) return null;
-  out.coach = row.coach ?? null;
+  if (row.damage != null && (!Array.isArray(row.damage) || row.damage.length > 40)) return null;
+  out.coach = row.coach ?? null; out.damage = row.damage ?? null;
   return out;
 }
 

@@ -6,7 +6,8 @@ Personal app for one player. Keep it small: Benjamin wants to spend his time rea
 - Raise `VERSION` in the parser when the summary changes. The uploader then reads every log again by itself. Deploy the site first, because it drops fields it doesn't know.
 - Coaching rules are data: `burst`, `spend`, `defensives` and `selfHeal` in `data/specs.json`. Check a rule against real logs before adding it. Two that looked right were wrong: Tempest procs are almost never wasted, and Chain Lightning below 5 stacks is a free cast after Tempest.
 - `data/*.json` is shared by the uploader and the site. Seasons, timers, cooldowns and resources live there, never in code.
-- One table, `runs`, for Mythic+ and raid. `mode` tells them apart. `benchmarks` is for the Warcraft Logs comparison and is not used yet.
+- One table, `runs`, for Mythic+ and raid. `mode` tells them apart. `rivals` holds the player each key is compared with. `benchmarks` is unused and can go.
+- Rival page: one player of the same spec who timed the same key in a similar time (within 12%), with similar item level (within 8) and more damage. `src/lib/rival.ts` finds and reads them. `uploader/coach.mjs` does the counting for both sides, so never count a rival another way. Warcraft Logs can't be reached from a Claude session: after a search, read `rivals.notes` to see how it went.
 - Pages are server components. State lives in the URL.
 - Every page calls `requireLogin()`. The database is reached only from the server, with the secret key.
 - Never store or send another player's name.

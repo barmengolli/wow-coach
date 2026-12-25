@@ -1,7 +1,7 @@
 import 'server-only';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { season } from './game';
-import type { Mode, Run, RunDetail } from './types';
+import type { Mode, Rival, Run, RunDetail } from './types';
 
 export const REQUIRED = ['SUPABASE_URL', 'SUPABASE_SECRET_KEY', 'APP_PASSWORD', 'UPLOAD_TOKEN'] as const;
 export const missingSettings = () => REQUIRED.filter((k) => !process.env[k]);
@@ -27,4 +27,15 @@ export async function getRuns(ids: string[]): Promise<RunDetail[]> {
   const { data, error } = await db().from('runs').select('*').in('id', ids);
   if (error) throw new Error(`Couldn't read those runs: ${error.message}`);
   return data as RunDetail[];
+}
+
+export type RivalRow = { run_id: string; rival: Rival | null; seen: string[]; notes: Record<string, unknown> | null };
+export async function getRival(runId: string): Promise<RivalRow | null> {
+  const { data, error } = await db().from('rivals').select('*').eq('run_id', runId);
+  if (error) throw new Error(`Couldn't read the saved comparison: ${error.message}`);
+  return (data[0] as RivalRow) ?? null;
+}
+export async function saveRival(row: RivalRow) {
+  const { error } = await db().from('rivals').upsert([{ ...row, updated_at: new Date().toISOString() }], { onConflict: 'run_id' });
+  if (error) throw new Error(`Couldn't save the comparison: ${error.message}`);
 }

@@ -27,6 +27,9 @@
       ],
       "@data/*": [
         "./data/*"
+      ],
+      "@uploader/*": [
+        "./uploader/*"
       ]
     },
     "allowJs": true

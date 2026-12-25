@@ -35,6 +35,7 @@ create table if not exists public.runs (
 );
 -- What the coach looks at: burst windows, spending, defensives.
 alter table public.runs add column if not exists coach jsonb;
+alter table public.runs add column if not exists damage jsonb; -- damage by ability
 create index if not exists runs_season_mode_started on public.runs (season, mode, started_at desc);
 
 -- Numbers from similar players, filled by the Warcraft Logs step.
@@ -50,8 +51,18 @@ create table if not exists public.benchmarks (
   primary key (season, mode, activity, level, spec_id)
 );
 
+-- The player each key is compared with, read from Warcraft Logs. No names, only a link to the public log.
+create table if not exists public.rivals (
+  run_id text primary key references public.runs (id) on delete cascade,
+  rival jsonb,
+  seen jsonb not null default '[]',   -- players already shown for this key
+  notes jsonb,                        -- how the last search went
+  updated_at timestamptz not null default now()
+);
+
 -- Only the site's server can read or write. The public keys get nothing.
 alter table public.runs enable row level security;
 alter table public.benchmarks enable row level security;
-revoke all on public.runs, public.benchmarks from anon, authenticated;
-grant select, insert, update, delete on public.runs, public.benchmarks to service_role;
+alter table public.rivals enable row level security;
+revoke all on public.runs, public.benchmarks, public.rivals from anon, authenticated;
+grant select, insert, update, delete on public.runs, public.benchmarks, public.rivals to service_role;

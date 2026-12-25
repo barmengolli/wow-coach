@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { gearLevel } from './coach.mjs';
 import { fields, readLog, timeOf } from './parser.mjs';
 
 const ME = 'Player-1-A,"Testy-Realm-US",0x511,0x80000000', PAL = 'Player-1-B,"Other-Realm-US",0x512,0x80000000', MOB = 'Creature-0-1,"Mob, the Big",0xa48,0x80000000';
@@ -59,4 +60,9 @@ test('a death says how fast it was and what was ready', async () => {
   assert.equal(slow.fell_in, 1); assert.equal(slow.last_hit_from, 40); assert.equal(slow.heal_ready, true); assert.equal(slow.defensives[0].state, 'recharging');
   assert.equal(fast.fell_in, 0); assert.equal(fast.last_hit_from, 100); assert.equal(fast.defensives[0].state, 'ready');
   assert.deepEqual(slow.taken, [{ what: 'Smash', share: 100 }]);
+});
+
+test('item level skips the shirt and tabard and counts a two-hander twice', () => {
+  const gear = Array(18).fill(300); gear[3] = 1; gear[17] = 1;
+  assert.equal(gearLevel(gear), 300); gear[16] = 0; gear[15] = 316; assert.equal(gearLevel(gear), 302); assert.equal(gearLevel([1, 2]), null);
 });

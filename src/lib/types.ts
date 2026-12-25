@@ -15,6 +15,7 @@ export type Coach = {
   spend?: { casts: number; full: number };
   defensives?: Record<string, number>;
   self_heals?: number;
+  item_level?: number | null;
 };
 
 export type Run = {
@@ -27,5 +28,10 @@ export type Run = {
 };
 export type RunDetail = Run & {
   casts: { ability: string; casts: number; per_minute: number }[];
-  bosses: { boss: string; killed_at: number; fight: number }[];
+  bosses: { boss: string; killed_at: number; fight?: number }[];
+  damage: { what: string; amount: number }[] | null;
+};
+// A better run of the same key by someone else. Never holds their name.
+export type Rival = Pick<RunDetail, 'level' | 'seconds' | 'dps' | 'deaths' | 'resource_wasted' | 'bosses' | 'started_at'> & {
+  report: string; fight: number; coach: Coach; damage: { what: string; amount: number }[]; casts: { ability: string; casts: number }[]; cooldowns: { ability: string; used: number }[];
 };

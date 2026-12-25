@@ -114,7 +114,7 @@ export default async function Overview({ searchParams }: { searchParams: Search 
           <h2 className="mb-3">Recent {run}s</h2>
           <div className="overflow-x-auto"><table className="table">
             <thead><tr><th>{raid ? 'Boss' : 'Dungeon'}</th><th>{raid ? 'Difficulty' : 'Level'}</th><th className="left">Result</th><th>Length</th><th>Your deaths</th><th>Teammates</th><th>Started</th></tr></thead>
-            <tbody>{runs.slice(0, 12).map((r) => <tr key={r.id}><td className="font-medium">{r.activity}</td><td>{levelName(mode, r.level)}</td><td className="left"><Result result={r.result} /></td><td>{clock(r.seconds)}</td><td>{r.deaths}</td><td>{r.group_deaths}</td><td className="text-dim">{dateTime(r.started_at)}</td></tr>)}</tbody>
+            <tbody>{runs.slice(0, 12).map((r) => <tr key={r.id}><td className="font-medium">{!raid && r.result === 'Timed' ? <Link href={`/rival?run=${encodeURIComponent(r.id)}`} className="hover:text-teal">{r.activity}</Link> : r.activity}</td><td>{levelName(mode, r.level)}</td><td className="left"><Result result={r.result} /></td><td>{clock(r.seconds)}</td><td>{r.deaths}</td><td>{r.group_deaths}</td><td className="text-dim">{dateTime(r.started_at)}</td></tr>)}</tbody>
           </table></div>
         </section>
       </div>
