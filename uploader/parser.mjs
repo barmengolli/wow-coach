@@ -6,6 +6,12 @@ const load = (name) => JSON.parse(readFileSync(new URL(`../data/${name}.json`, i
 export const SEASONS = load('seasons');
 export const SPECS = load('specs');
 
+// Buffs worth following: each spec's burst window and the buff that makes its self-heal strong.
+const WATCHED = new Set(Object.values(SPECS).flatMap((s) => [s.burst?.aura, s.selfHeal?.ready]).filter(Boolean));
+const OFF_GCD = 0.06; // casts closer together than this are one button press
+// Pressed alongside other buttons, so they don't cost a turn.
+const OFF_GLOBAL = new Set(['Ascendance', 'Ancestral Call', 'Blood Fury', 'Berserking', 'Wind Shear', 'Astral Shift', 'Bloodlust', 'Heroism', 'Spirit Walk', 'Healthstone', ...['Potion of Recklessness', "Light's Potential", 'Liquid Luster']]);
+
 const DAMAGE = new Set(['SPELL_DAMAGE', 'SPELL_PERIODIC_DAMAGE', 'RANGE_DAMAGE', 'SWING_DAMAGE']);
 const HEAL = new Set(['SPELL_HEAL', 'SPELL_PERIODIC_HEAL']);
 const ENERGIZE = new Set(['SPELL_ENERGIZE', 'SPELL_PERIODIC_ENERGIZE']);
@@ -44,7 +50,7 @@ export function timeOf(stamp) {
 const seasonAt = (ms) => SEASONS.filter((s) => Date.parse(s.start) - 864e5 <= ms).at(-1) ?? null;
 
 function begin(mode, t, info) {
-  return { mode, t0: t, last: t, ...info, end: null, damage: 0, healing: 0, overhealing: 0, kicks: 0, who: new Map(), specs: new Map(), deaths: [], others: [], hits: [], fighting: new Set(), presses: [], casts: new Map(), castTimes: new Map(), gained: new Map(), lost: new Map(), aura: { stack: 0, paired: false, gained: 0, wasted: 0 }, bosses: [] };
+  return { mode, t0: t, last: t, ...info, end: null, damage: 0, healing: 0, overhealing: 0, kicks: 0, who: new Map(), specs: new Map(), deaths: [], others: [], hits: [], fighting: new Set(), presses: [], casts: new Map(), castTimes: new Map(), gained: new Map(), lost: new Map(), aura: { stack: 0, paired: false, gained: 0, wasted: 0, before: 0, droppedAt: 0 }, log: [], buffs: new Map(), bosses: [] };
 }
 
 function finish(r, season) {
@@ -104,8 +110,54 @@ function finish(r, season) {
     potions: [...r.casts].reduce((n, [a, c]) => n + (POTIONS.has(a) ? c : 0), 0), potions_possible: Math.floor((to - from) / 300) + 1,
     resource_wasted: wasted, overheal: spec.role === 'Healer' && r.healing ? round((100 * r.overhealing) / r.healing, 1) : null,
     kicks: r.kicks, deaths: r.deaths.length, early_deaths: r.deaths.filter((d) => d.t - r.t0 <= 90e3).length, group_deaths: r.others.length,
-    death_log: r.deaths.map((d) => ({ second: Math.round((d.t - r.t0) / 1000), cause: d.cause, after_other: d.afterOther })),
-    cooldowns, casts: top(r.casts, 14).filter(([, n]) => n > 1).map(([ability, n]) => ({ ability, casts: n, per_minute: round(n / Math.max(combat / 60, 0.1), 2) })), bosses: r.bosses,
+    death_log: r.deaths.map((d) => ({ second: Math.round((d.t - r.t0) / 1000), cause: d.cause, after_other: d.afterOther, ...deathDetail(d, r, spec) })),
+    cooldowns, casts: top(r.casts, 14).filter(([, n]) => n > 1).map(([ability, n]) => ({ ability, casts: n, per_minute: round(n / Math.max(combat / 60, 0.1), 2) })), bosses: r.bosses, coach: coach(r, spec),
+  };
+}
+
+// What the coach looks at beyond totals: the burst window, spending, and self-healing. Only for specs that describe them in specs.json.
+function coach(r, spec) {
+  const out = {}, log = r.log, near = (names, t) => log.some((x) => names.includes(x.what) && Math.abs(x.t - t) <= OFF_GCD);
+  if (spec.burst) {
+    const { aura, seconds, strikes, fine } = spec.burst, freed = spec.spend?.abilities ?? [];
+    const windows = (r.buffs.get(aura) ?? []).map((w) => ({ start: w.start, end: w.end ?? r.last / 1000 })).filter((w) => w.end > w.start);
+    const other = new Map(); let hit = 0, presses = 0, idle = 0, short = 0, full = 0;
+    for (const w of windows) {
+      if (w.end - w.start < seconds - 1) { short++; continue; } // ended early: you died or the run did
+      full++; let prev = w.start;
+      const buttons = log.filter((x) => x.t > w.start + OFF_GCD && x.t <= w.end && !OFF_GLOBAL.has(x.what) && !(freed.includes(x.what) && near(strikes, x.t)));
+      for (const x of buttons) {
+        if (x.t - prev > 2) idle += x.t - prev - 1.2;
+        prev = x.t; presses++;
+        if (strikes.includes(x.what)) hit++; else if (!fine.includes(x.what)) add(other, x.what, 1);
+      }
+      if (w.end - prev > 2) idle += w.end - prev - 1.2;
+    }
+    out.burst = { windows: windows.length, short, full, strikes: hit, presses, idle: round(idle, 1), other: Object.fromEntries(top(other, 6)) };
+  }
+  if (spec.spend) {
+    // Casts below `least` are free procs, not choices, so only the rest are judged.
+    const { abilities, full, least, free } = spec.spend, chosen = log.filter((x) => abilities.includes(x.what) && x.stacks >= least && !near(free, x.t));
+    out.spend = { casts: chosen.length, full: chosen.filter((x) => x.stacks >= full).length };
+  }
+  if (spec.defensives) out.defensives = Object.fromEntries(Object.keys(spec.defensives).map((a) => [a, r.casts.get(a) ?? 0]));
+  if (spec.selfHeal) out.self_heals = r.casts.get(spec.selfHeal.ability) ?? 0;
+  return out;
+}
+
+function deathDetail(d, r, spec) {
+  const t = d.t, hits = d.hits.filter((h) => t - h.t <= 30e3 && h.before !== null), last = hits.at(-1);
+  const steady = hits.findLast((h) => h.before >= 0.8), from = hits.filter((h) => steady && h.t >= steady.t), taken = new Map();
+  for (const h of from) add(taken, h.what, h.amount);
+  const all = [...taken.values()].reduce((a, b) => a + b, 0);
+  const guards = Object.entries(spec.defensives ?? {}).map(([ability, { every, lasts }]) => {
+    const used = (r.castTimes.get(ability) ?? []).filter((x) => x <= t).at(-1), ago = used === undefined ? Infinity : (t - used) / 1000;
+    return { ability, state: ago <= lasts + 0.5 ? 'up' : ago >= every ? 'ready' : 'recharging' };
+  });
+  const buff = spec.selfHeal && r.buffs.get(spec.selfHeal.ready)?.some((b) => b.start < t / 1000 - 1.5 && (b.end === null || b.end >= t / 1000 - 0.5));
+  return {
+    last_hit_from: last ? round(100 * last.before) : null, fell_in: steady ? round((t - steady.t) / 1000, 1) : null,
+    taken: top(taken, 3).map(([what, n]) => ({ what, share: round((100 * n) / all) })), defensives: guards, heal_ready: spec.selfHeal ? !!buff : null,
   };
 }
 
@@ -113,6 +165,13 @@ export async function* readLog(path) {
   let r = null, inside = true, rest = '';
   const names = new Map(), done = [];
   const close = () => { const season = r && seasonAt(r.t0); if (season) { const s = finish(r, season); if (s) done.push(s); } r = null; };
+
+  // Health is logged after the hit, so adding the hit back gives health before it.
+  const hurt = (f, i, amount, what, t) => {
+    const known = f[i] === f[5], left = Number(f[i + 2]), max = Number(f[i + 3]);
+    r.hits.push({ t, what, amount, before: known && max ? Math.min(1, (left + amount) / max) : null, max: known ? max : null });
+    if (r.hits.length > 200) r.hits.shift();
+  };
 
   const onLine = (line) => {
     const gap = line.indexOf('  '); if (gap < 0) return;
@@ -148,14 +207,21 @@ export async function* readLog(path) {
     if (ev === 'UNIT_DIED') {
       const f = split(); if (!f[5].startsWith('Player-') || f.at(-1) !== '0') return;
       const t = at();
-      if (Number(f[7]) & MINE) r.deaths.push({ t, cause: r.hits.filter((h) => t - h.t <= 6000).at(-1)?.what ?? 'Unknown', afterOther: r.others.some((o) => t - o >= 0 && t - o <= 15e3) });
+      if (Number(f[7]) & MINE) r.deaths.push({ t, hits: r.hits.slice(), cause: r.hits.filter((h) => t - h.t <= 6000).at(-1)?.what ?? 'Unknown', afterOther: r.others.some((o) => t - o >= 0 && t - o <= 15e3) });
       else r.others.push(t);
       return;
     }
     if (ev === 'COMBATANT_INFO') { const m = /^COMBATANT_INFO,(Player-[^,]+),(.*?),\[/.exec(line.slice(gap + 2)); if (m) r.specs.set(m[1], Number(m[2].split(',').at(-1))); return; }
     if (ev.startsWith('SPELL_AURA_')) {
-      if (!line.includes('"Maelstrom Weapon"') || !line.includes(',0x511,')) return;
-      const f = split(), a = r.aura; if (!(Number(f[7]) & MINE)) return;
+      if (!line.includes(',0x511,')) return;
+      const f = split(), a = r.aura; if (!(Number(f[7]) & MINE && Number(f[7]) & PLAYER)) return;
+      if (WATCHED.has(f[10])) {
+        if (!r.buffs.has(f[10])) r.buffs.set(f[10], []);
+        const list = r.buffs.get(f[10]), open = list.at(-1)?.end === null ? list.at(-1) : null;
+        if (ev === 'SPELL_AURA_REMOVED') { if (open) open.end = at() / 1000; } else if (!open) list.push({ start: at() / 1000, end: null });
+      }
+      if (f[10] !== 'Maelstrom Weapon') return;
+      if (ev === 'SPELL_AURA_REMOVED' || ev === 'SPELL_AURA_REMOVED_DOSE') { a.before = a.stack; a.droppedAt = at(); }
       if (ev === 'SPELL_AURA_APPLIED') { a.stack = 1; a.paired = false; a.gained++; }
       else if (ev === 'SPELL_AURA_APPLIED_DOSE') { a.stack = Number(f.at(-1)); a.paired = true; a.gained++; }
       else if (ev === 'SPELL_AURA_REMOVED') { a.stack = 0; a.paired = false; }
@@ -164,6 +230,11 @@ export async function* readLog(path) {
       return;
     }
 
+    if (ev === 'SWING_DAMAGE_LANDED') {
+      if (!line.includes(',0x511,')) return;
+      const f = split(); if (Number(f[7]) & MINE && Number(f[7]) & PLAYER && f.length >= 35) hurt(f, 9, (Number(f[28]) || 0) + (Number(f[34]) || 0) - Math.max(0, Number(f[30]) || 0), 'Melee', at());
+      return;
+    }
     const damage = DAMAGE.has(ev), heal = HEAL.has(ev);
     if (damage) r.fighting.add(Math.floor(at() / 1000));
     if (!damage && !heal && !ENERGIZE.has(ev) && ev !== 'SPELL_CAST_SUCCESS' && ev !== 'SPELL_CAST_START' && ev !== 'SPELL_INTERRUPT') return;
@@ -173,7 +244,7 @@ export async function* readLog(path) {
       const swing = ev === 'SWING_DAMAGE', i = swing ? 28 : 31; if (f.length < i + 7) return;
       const amount = (Number(f[i]) || 0) + (Number(f[i + 6]) || 0) - Math.max(0, Number(f[i + 2]) || 0);
       if (mine && !(to & MINE)) { r.damage += amount; r.last = at(); }
-      if (to & MINE && to & PLAYER) { r.hits.push({ t: at(), what: swing ? 'Melee' : f[10] }); if (r.hits.length > 60) r.hits.shift(); }
+      if (!swing && to & MINE && to & PLAYER) hurt(f, 12, amount, f[10], at());
     } else if (heal) {
       if (mine) { r.healing += Number(f[31]) || 0; r.overhealing += Number(f[33]) || 0; }
     } else if (ENERGIZE.has(ev)) {
@@ -183,7 +254,8 @@ export async function* readLog(path) {
       if (ev === 'SPELL_CAST_SUCCESS') { add(r.who, f[1], 1); names.set(f[1], f[2].split('-')[0]); }
       if (ev === 'SPELL_CAST_START') { r.presses.push(at()); return; }
       if (NOT_PRESSED.has(f[10])) return;
-      const t = at(); r.presses.push(t); add(r.casts, f[10], 1);
+      const t = at(), a = r.aura; r.presses.push(t); add(r.casts, f[10], 1);
+      r.log.push({ t: t / 1000, what: f[10], stacks: t - a.droppedAt < 100 ? Math.max(a.stack, a.before) : a.stack });
       if (!r.castTimes.has(f[10])) r.castTimes.set(f[10], []); r.castTimes.get(f[10]).push(t);
     }
   };
