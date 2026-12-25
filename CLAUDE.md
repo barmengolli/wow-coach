@@ -8,4 +8,4 @@ Personal app for one player. Keep it small: Benjamin wants to spend his time rea
 - Pages are server components. State lives in the URL.
 - Every page calls `requireLogin()`. The database is reached only from the server, with the secret key.
 - Never store or send another player's name.
-- The class color of the character being shown is the page's only accent.
+- Look: modern SaaS in deep navy. Teal is the app's color and means good, blue is supporting data, amber is late, coral is bad. Class colors only identify a character. Tokens are in `src/app/globals.css`.

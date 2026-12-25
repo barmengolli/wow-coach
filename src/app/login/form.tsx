@@ -9,7 +9,7 @@ export function LoginForm() {
       <label htmlFor="password">Password</label>
       <input id="password" name="password" type="password" autoComplete="current-password" autoFocus required className="field" aria-describedby={error ? 'error' : undefined} />
       {error && <p id="error" role="alert" className="text-bad">{error}</p>}
-      <button disabled={busy} className="rounded-sm bg-ink px-4 py-2 font-semibold text-night disabled:opacity-60">{busy ? 'Opening' : 'Open WoW Coach'}</button>
+      <button disabled={busy} className="button mt-1">{busy ? 'Opening' : 'Open'}</button>
     </form>
   );
 }

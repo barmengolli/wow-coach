@@ -1,33 +1,42 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Archivo Variable", system-ui, sans-serif;
-  --color-night: #1c2136;
-  --color-raised: #272e49;
-  --color-rule: #3a4364;
-  --color-ink: #eceaf4;
-  --color-dim: #a9b0cc;
-  --color-good: #7fd6a0;
-  --color-late: #ecc25c;
-  --color-bad: #f28a7c;
+  --font-sans: "Geist Variable", system-ui, sans-serif;
+  --color-abyss: #061024;
+  --color-rail: #08152d;
+  --color-panel: #0c1c3a;
+  --color-raised: #142a52;
+  --color-line: #1b3361;
+  --color-ink: #eaf2ff;
+  --color-dim: #93a9d0;
+  --color-teal: #2fd6c3;
+  --color-azure: #5b9bff;
+  --color-late: #f3bf57;
+  --color-bad: #ff8a7a;
 }
 
-/* --toon is the class color of the character being shown. It is the page's only accent. */
-:root { --toon: #a9b0cc; color-scheme: dark; }
-body { background: var(--color-night); color: var(--color-ink); font-variant-numeric: tabular-nums; }
-h1, h2 { font-stretch: 85%; font-weight: 640; letter-spacing: -0.01em; }
-h1 { font-size: 2.1rem; line-height: 1.1; }
-h2 { font-size: 1.25rem; line-height: 1.25; }
-:focus-visible { outline: 2px solid var(--toon); outline-offset: 2px; }
+:root { color-scheme: dark; }
+body { background: var(--color-abyss); color: var(--color-ink); font-variant-numeric: tabular-nums; font-size: 0.9375rem; -webkit-font-smoothing: antialiased; }
+h1 { font-size: 1.875rem; line-height: 1.15; font-weight: 600; letter-spacing: -0.025em; }
+h2 { font-size: 1.0625rem; line-height: 1.4; font-weight: 600; letter-spacing: -0.01em; }
+:focus-visible { outline: 2px solid var(--color-teal); outline-offset: 2px; }
+::selection { background: color-mix(in oklab, var(--color-teal) 35%, transparent); }
 
 @layer components {
-  .field { @apply rounded-sm border border-rule bg-raised px-2.5 py-1.5 text-ink; }
-  .table { @apply w-full border-collapse text-[0.94rem]; }
-  .table th { @apply border-b border-rule px-2 py-2 text-right text-sm font-normal text-dim whitespace-nowrap; }
-  .table td { @apply border-b border-rule/50 px-2 py-2 text-right whitespace-nowrap; }
+  .panel { @apply min-w-0 rounded-xl border border-line bg-panel p-5 sm:p-6; }
+  .field { @apply h-10 rounded-lg border border-line bg-abyss px-3 text-ink transition-colors hover:border-azure/60; }
+  .button { @apply inline-flex h-10 items-center justify-center rounded-lg bg-teal px-4 font-semibold text-abyss transition-colors hover:bg-[#5ee6d6] disabled:opacity-60; }
+  .table { @apply w-full border-collapse; }
+  .table th { @apply border-b border-line px-3 pb-2.5 text-right text-[0.8125rem] font-medium whitespace-nowrap text-dim; }
+  .table td { @apply border-b border-line/50 px-3 py-2.5 text-right whitespace-nowrap; }
+  .table tbody tr:last-child td { @apply border-b-0; }
+  .table tbody tr { @apply transition-colors hover:bg-raised/35; }
   .table th:first-child, .table td:first-child { @apply pl-0 text-left; }
+  .table th:last-child, .table td:last-child { @apply pr-0; }
   .table .left { @apply text-left; }
-  .table td:first-child { @apply max-sm:whitespace-normal; }
-  .table th, .table td { @apply max-sm:px-1.5; }
-  .link { @apply underline decoration-rule underline-offset-4 hover:decoration-current; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .draw { stroke-dasharray: 1; animation: draw 900ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 }

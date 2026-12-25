@@ -62,3 +62,22 @@ export function cooldownUse(runs: Run[]) {
   for (const r of runs) for (const c of r.cooldowns) { const o = all.get(c.ability) ?? { used: 0, possible: 0, runs: 0 }; o.used += c.used; o.possible += c.possible; o.runs++; all.set(c.ability, o); }
   return [...all].map(([ability, o]) => ({ ability, used: o.used / o.runs, possible: o.possible / o.runs, share: (100 * o.used) / o.possible }));
 }
+
+// The same number over time, in up to 12 equal groups of runs, oldest first.
+export function history(runs: Run[], key: keyof Numbers) {
+  const oldest = [...runs].reverse(), groups = Math.min(12, Math.floor(oldest.length / 3));
+  return Array.from({ length: groups }, (_, i) => numbers(oldest.slice(Math.floor((i * oldest.length) / groups), Math.floor(((i + 1) * oldest.length) / groups)))[key]);
+}
+
+export type Focus = { title: string; detail: string; activity?: string };
+// At most three things to work on, worst first.
+export function focus(runs: Run[], raid: boolean): Focus[] {
+  const out: Focus[] = [], list = byActivity(runs), weak = list.find((a) => a.runs >= 3 && a.share < 100), change = trend(runs), causes = killers(runs);
+  const deaths = sum(runs, (r) => r.deaths), early = sum(runs, (r) => r.early_deaths);
+  if (weak) out.push(raid ? { title: `Get past ${weak.activity}`, detail: weak.wins ? `${weak.wins} of ${weak.runs} pulls were kills, your lowest rate.` : `${weak.runs} pulls and no kill yet.`, activity: weak.activity } : { title: `Time more ${weak.activity} keys`, detail: `${weak.wins} of ${weak.runs} timed, your lowest rate.`, activity: weak.activity });
+  if (change?.recent.deaths != null && change.before.deaths != null && change.recent.deaths > change.before.deaths * 1.15) out.push({ title: 'You\u2019re dying more lately', detail: `${change.recent.deaths.toFixed(2)} deaths per ${raid ? 'pull' : 'key'} in the last 20, up from ${change.before.deaths.toFixed(2)}.` });
+  else if (!raid && change?.recent.won != null && change.before.won != null && change.recent.won < change.before.won - 8) out.push({ title: 'Your timed rate is slipping', detail: `${Math.round(change.recent.won)}% in the last 20 keys, down from ${Math.round(change.before.won)}%.` });
+  if (!raid && deaths >= 10 && early / deaths >= 0.15) out.push({ title: 'Survive the opening pull', detail: `${early} of your ${deaths} deaths came in the first 90 seconds.` });
+  if (causes[0] && causes[0].deaths > 1) out.push({ title: `Plan for ${causes[0].cause === 'Melee hits' ? 'melee hits' : causes[0].cause}`, detail: `It killed you ${causes[0].deaths} times, more than anything else.`.replace('It killed', causes[0].cause === 'Melee hits' ? 'They killed' : 'It killed') });
+  return out.slice(0, 3);
+}

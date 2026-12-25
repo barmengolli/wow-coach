@@ -1,36 +1,60 @@
 import Link from 'next/link';
-import { season } from '@/lib/game';
+import { whole } from '@/lib/format';
+import { season, specName } from '@/lib/game';
+import type { Toon } from '@/lib/stats';
 import type { Mode } from '@/lib/types';
+import { Icon, Logo, ToonMark } from './ui';
 
-type Props = { mode: Mode; page: 'overview' | 'compare'; color?: string; children: React.ReactNode };
-const PATH = { overview: '/', compare: '/compare' };
+type Props = { mode: Mode; page: 'overview' | 'compare'; toons: Toon[]; current?: string; children: React.ReactNode };
+const PAGES = [['overview', '/', 'Overview'], ['compare', '/compare', 'Compare']] as const;
 
-export function Shell({ mode, page, color, children }: Props) {
-  const tab = (on: boolean) => (on ? 'border-(--toon) text-ink' : 'border-transparent text-dim hover:text-ink');
+export function Shell({ mode, page, toons, current, children }: Props) {
+  const here = page === 'compare' ? '/compare' : '/', keep = current ? `&toon=${encodeURIComponent(current)}` : '';
   return (
-    <div style={{ '--toon': color ?? '#a9b0cc' } as React.CSSProperties} className="mx-auto max-w-6xl px-4 pb-20 sm:px-6">
-      <header className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-rule py-4">
-        <div className="mr-auto"><Link href={`/?mode=${mode}`} className="text-lg font-semibold">WoW Coach</Link><span className="ml-3 text-sm text-dim">{season.name}</span></div>
-        <nav aria-label="Pages" className="flex gap-5">
-          <Link href={`/?mode=${mode}`} aria-current={page === 'overview' ? 'page' : undefined} className={`border-b-2 pb-1 ${tab(page === 'overview')}`}>Overview</Link>
-          <Link href={`/compare?mode=${mode}`} aria-current={page === 'compare' ? 'page' : undefined} className={`border-b-2 pb-1 ${tab(page === 'compare')}`}>Compare</Link>
-        </nav>
-        <nav aria-label="What to show" className="flex rounded-sm border border-rule p-0.5">
-          {([['mplus', 'Mythic+'], ['raid', 'Raid']] as const).map(([m, label]) => (
-            <Link key={m} href={`${PATH[page]}?mode=${m}`} aria-current={mode === m ? 'true' : undefined} className={`rounded-xs px-3 py-1 ${mode === m ? 'bg-ink font-semibold text-night' : 'text-dim hover:text-ink'}`}>{label}</Link>
-          ))}
-        </nav>
-      </header>
-      {children}
+    <div className="lg:grid lg:min-h-dvh lg:grid-cols-[17rem_minmax(0,1fr)]">
+      <aside className="border-line bg-rail max-lg:border-b lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col lg:border-r">
+        <div className="flex items-center gap-3 px-4 pt-4 lg:px-5 lg:pt-6">
+          <Logo />
+          <div className="leading-tight"><p className="font-semibold tracking-tight">WoW Coach</p><p className="text-[0.8125rem] text-dim">{season.name}</p></div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 px-4 py-4 lg:block lg:space-y-5 lg:px-3 lg:pt-6">
+          <nav aria-label="What to show" className="grid grid-cols-2 rounded-lg bg-abyss p-1 text-center max-lg:w-full lg:mx-2">
+            {([['mplus', 'Mythic+'], ['raid', 'Raid']] as const).map(([m, label]) => (
+              <Link key={m} href={`${here}?mode=${m}${keep}`} aria-current={mode === m ? 'true' : undefined} className={`rounded-md px-3 py-1.5 font-medium transition-colors ${mode === m ? 'bg-raised text-ink' : 'text-dim hover:text-ink'}`}>{label}</Link>
+            ))}
+          </nav>
+          <nav aria-label="Pages" className="flex gap-1 max-lg:w-full max-lg:*:flex-1 max-lg:*:justify-center lg:flex-col">
+            {PAGES.map(([id, path, label]) => (
+              <Link key={id} href={`${path}?mode=${mode}${keep}`} aria-current={page === id ? 'page' : undefined} className={`flex items-center gap-3 rounded-lg px-3 py-2 font-medium transition-colors ${page === id ? 'bg-teal/12 text-teal' : 'text-dim hover:bg-raised/50 hover:text-ink'}`}><Icon name={id} />{label}</Link>
+            ))}
+          </nav>
+        </div>
+
+        {toons.length > 0 && (
+          <nav aria-label="Characters" className="flex gap-2 overflow-x-auto px-4 pb-4 lg:mt-2 lg:min-h-0 lg:flex-1 lg:flex-col lg:gap-0.5 lg:overflow-y-auto lg:px-3">
+            <p className="px-3 pb-2 text-[0.8125rem] text-dim max-lg:hidden">Characters</p>
+            {toons.map((t) => (
+              <Link key={t.key} href={`${here}?mode=${mode}&toon=${encodeURIComponent(t.key)}`} aria-current={t.key === current ? 'true' : undefined} className={`flex shrink-0 items-center gap-3 rounded-lg px-3 py-2 transition-colors ${t.key === current ? 'bg-raised' : 'hover:bg-raised/50'}`}>
+                <ToonMark specId={t.specId} />
+                <span className="min-w-0 flex-1 leading-snug"><span className="block font-medium">{t.character}</span><span className="block truncate text-[0.8125rem] text-dim">{specName(t.specId)}</span></span>
+                {mode === 'mplus' && t.rating && <span className="text-[0.8125rem] text-dim max-lg:hidden">{whole(t.rating)}</span>}
+              </Link>
+            ))}
+          </nav>
+        )}
+      </aside>
+      <main className="min-w-0 px-4 py-6 sm:px-6 lg:px-10 lg:py-9"><div className="mx-auto max-w-6xl">{children}</div></main>
     </div>
   );
 }
 
 export function Empty({ mode }: { mode: Mode }) {
+  const run = mode === 'raid' ? 'pull' : 'key';
   return (
-    <section className="max-w-xl py-14">
+    <section className="panel max-w-xl">
       <h1>{mode === 'raid' ? 'No raid pulls yet' : 'No keys yet'}</h1>
-      <p className="mt-4 text-dim">On your PC, double-click <code>uploader\sync.cmd</code>. It reads your combat logs and sends a summary of every {mode === 'raid' ? 'pull' : 'key'} from this season.</p>
+      <p className="mt-3 text-dim">On your PC, double-click <code className="text-ink">uploader\sync.cmd</code>. It reads your combat logs and sends a summary of every {run} from this season.</p>
     </section>
   );
 }

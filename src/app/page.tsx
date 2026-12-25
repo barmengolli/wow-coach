@@ -1,114 +1,118 @@
 import Link from 'next/link';
-import { RatingLine, RunStrip } from '@/components/charts';
+import { RatingChart, RunStrip } from '@/components/charts';
 import { Empty, Shell } from '@/components/shell';
+import { Delta, Icon, Meter, Result, Spark, ToonMark } from '@/components/ui';
 import { requireLogin } from '@/lib/auth';
 import { listRuns } from '@/lib/db';
 import { clock, dateTime, one, pct, thousands, two, whole } from '@/lib/format';
-import { colorOf, levelName, parseMode, specName, specOf, won } from '@/lib/game';
-import { byActivity, cooldownUse, killers, numbers, toons, trend, type Numbers } from '@/lib/stats';
-import type { Run } from '@/lib/types';
+import { DIFFICULTY, levelName, parseMode, specName, specOf } from '@/lib/game';
+import { byActivity, cooldownUse, focus, history, killers, numbers, toons, trend, type Numbers } from '@/lib/stats';
 
 export const dynamic = 'force-dynamic';
 type Search = Promise<Record<string, string | string[] | undefined>>;
-
-const tone = (r: Run['result']) => (won(r) ? 'text-good' : r === 'Over time' ? 'text-late' : 'text-bad');
+type Metric = { label: string; key: keyof Numbers; show: (x: number | null) => string; better: -1 | 0 | 1; unit?: string; places?: number; scale?: number };
 
 export default async function Overview({ searchParams }: { searchParams: Search }) {
   await requireLogin();
-  const q = await searchParams, mode = parseMode(q.mode), raid = mode === 'raid', runs = await listRuns(mode), all = toons(runs);
-  if (!all.length) return <Shell mode={mode} page="overview"><Empty mode={mode} /></Shell>;
+  const q = await searchParams, mode = parseMode(q.mode), raid = mode === 'raid', all = toons(await listRuns(mode));
+  if (!all.length) return <Shell mode={mode} page="overview" toons={[]}><Empty mode={mode} /></Shell>;
 
-  const toon = all.find((t) => t.key === q.toon) ?? all[0], spec = specOf(toon.specId), healer = spec.role === 'Healer';
-  const n = numbers(toon.runs), change = trend(toon.runs), activities = byActivity(toon.runs), causes = killers(toon.runs), cds = cooldownUse(toon.runs);
-  const deaths = toon.runs.reduce((s, r) => s + r.deaths, 0), early = toon.runs.reduce((s, r) => s + r.early_deaths, 0), weak = activities.find((a) => a.runs >= 3) ?? activities[0];
-  const run = raid ? 'pull' : 'key';
+  const toon = all.find((t) => t.key === q.toon) ?? all[0], { runs } = toon, spec = specOf(toon.specId), run = raid ? 'pull' : 'key';
+  const n = numbers(runs), change = trend(runs), activities = byActivity(runs), causes = killers(runs), cds = cooldownUse(runs), tips = focus(runs, raid);
+  const rated = all.filter((t) => t.character === toon.character).flatMap((t) => t.runs).filter((r) => r.rating).sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
+  const compare = (activity: string) => `/compare?mode=${mode}&activity=${encodeURIComponent(activity)}&toon=${encodeURIComponent(toon.key)}`;
+  const killed = activities.filter((a) => a.wins).length, best = Math.max(0, ...runs.filter((r) => r.result === 'Kill').map((r) => (r.level === 17 ? 13 : r.level)));
 
-  // better: 1 means higher is better, -1 lower, 0 neither
-  const rows: [string, keyof Numbers, (x: number | null) => string, -1 | 0 | 1][] = [
-    [raid ? 'Pulls that were kills' : 'Keys timed', 'won', pct, 1],
-    [`Your deaths per ${run}`, 'deaths', two, -1],
-    [`Teammate deaths per ${run}`, 'groupDeaths', one, -1],
-    ...(healer ? [['Overhealing', 'overheal', pct, 0] as [string, keyof Numbers, typeof pct, 0]] : [['Damage per second', 'dps', thousands, 1] as [string, keyof Numbers, typeof pct, 1]]),
-    ['Active in combat', 'active', pct, 1],
-    ['Major cooldowns used', 'cooldowns', pct, 0],
-    ...(spec.resource ? [[`${spec.resource.name} wasted`, 'wasted', pct, -1] as [string, keyof Numbers, typeof pct, -1]] : []),
-    ...(n.kicks ? [[`Interrupts per ${run}`, 'kicks', one, raid ? 0 : 1] as [string, keyof Numbers, typeof pct, 0 | 1]] : []),
-  ];
+  const metrics = ([
+    { label: raid ? 'Pulls that were kills' : 'Keys timed', key: 'won', show: pct, better: 1, unit: ' pts' },
+    { label: `Your deaths per ${run}`, key: 'deaths', show: two, better: -1, places: 2 },
+    { label: `Teammate deaths per ${run}`, key: 'groupDeaths', show: one, better: -1, places: 1 },
+    spec.role === 'Healer' ? { label: 'Overhealing', key: 'overheal', show: pct, better: 0, unit: ' pts' } : { label: 'Damage per second', key: 'dps', show: thousands, better: 1, unit: 'k', scale: 1000 },
+    { label: 'Active in combat', key: 'active', show: pct, better: 1, unit: ' pts' },
+    { label: 'Major cooldowns used', key: 'cooldowns', show: pct, better: 0, unit: ' pts' },
+    ...(spec.resource ? [{ label: `${spec.resource.name} wasted`, key: 'wasted', show: pct, better: -1, unit: ' pts' } as Metric] : []),
+    ...(n.kicks ? [{ label: `Interrupts per ${run}`, key: 'kicks', show: one, better: raid ? 0 : 1, places: 1 } as Metric] : []),
+  ] as Metric[]).filter((m) => n[m.key] != null);
 
   return (
-    <Shell mode={mode} page="overview" color={colorOf(toon.specId)}>
-      <div className="grid gap-x-10 lg:grid-cols-[15rem_minmax(0,1fr)]">
-        <nav aria-label="Characters" className="-mx-4 flex gap-1 overflow-x-auto px-4 py-5 lg:mx-0 lg:block lg:px-0 lg:py-8">
-          {all.map((t) => (
-            <Link key={t.key} href={`/?mode=${mode}&toon=${encodeURIComponent(t.key)}`} scroll={false} aria-current={t.key === toon.key ? 'true' : undefined} style={{ borderColor: colorOf(t.specId) }} className={`block shrink-0 border-l-4 py-2 pr-4 pl-3 lg:mb-1 ${t.key === toon.key ? 'bg-raised' : 'opacity-75 hover:opacity-100'}`}>
-              <span className="font-semibold">{t.character}</span>{!raid && t.rating && <span className="ml-2 text-sm text-dim">{whole(t.rating)}</span>}
-              <span className="block text-sm whitespace-nowrap text-dim">{specName(t.specId)}</span>
-            </Link>
-          ))}
-        </nav>
+    <Shell mode={mode} page="overview" toons={all} current={toon.key}>
+      <header className="mb-6 flex items-center gap-4">
+        <ToonMark specId={toon.specId} size="size-13 text-lg" />
+        <div><h1>{toon.character}</h1><p className="text-dim">{specName(toon.specId)}, {runs.length} {runs.length === 1 ? run : `${run}s`} this season</p></div>
+      </header>
 
-        <main className="min-w-0 space-y-12 py-4 lg:py-8">
-          <section>
-            <h1 style={{ color: 'var(--toon)' }}>{toon.character}</h1>
-            <p className="mt-1 mb-6 text-dim">{specName(toon.specId)}, {toon.runs.length} {toon.runs.length === 1 ? run : `${run}s`} this season</p>
-            <RunStrip runs={toon.runs} mode={mode} />
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_21rem]">
+        {raid ? (
+          <section className="panel">
+            <h2>Raid progress</h2>
+            <p className="mt-3 text-4xl font-semibold tracking-tight">{killed} <span className="text-lg font-normal text-dim">of {activities.length} {activities.length === 1 ? 'boss' : 'bosses'} down{best > 0 && `, best on ${DIFFICULTY[best] ?? 'Raid Finder'}`}</span></p>
+            <ul className="mt-5 grid gap-x-6 sm:grid-cols-2">{activities.map((a) => (
+              <li key={a.activity}><Link href={compare(a.activity)} className="group flex items-center gap-3 border-t border-line/60 py-2.5">
+                <span className={`grid size-6 shrink-0 place-items-center rounded-full ${a.wins ? 'bg-teal text-abyss' : 'border border-line'}`}>{a.wins > 0 && <Icon name="check" className="size-3.5" />}<span className="sr-only">{a.wins ? 'Killed' : 'Not killed yet'}</span></span>
+                <span className="min-w-0 flex-1 truncate group-hover:text-teal">{a.activity}</span><span className="text-[0.8125rem] text-dim">{a.runs} {a.runs === 1 ? 'pull' : 'pulls'}</span>
+              </Link></li>
+            ))}</ul>
           </section>
-
-          <section className="max-w-3xl">
-            <h2>Where to look first</h2>
-            <ul className="mt-3 space-y-1.5">
-              {weak && <li><b>{weak.activity}</b> is your weakest {raid ? 'boss' : 'dungeon'}: {weak.wins} of {weak.runs} {raid ? 'pulls were kills' : 'keys timed'}.</li>}
-              {deaths > 0 && causes[0] && <li><b>{causes[0].cause}</b> {causes[0].cause === 'Melee hits' ? 'kill' : 'kills'} you most: {causes[0].deaths} of {deaths} deaths.</li>}
-              {early > 0 && <li>{early} of your {deaths} deaths came in the first 90 seconds.</li>}
-            </ul>
+        ) : (
+          <section className="panel">
+            <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
+              <div><h2>Mythic+ rating</h2><p className="mt-1 text-4xl font-semibold tracking-tight">{whole(toon.rating)}</p></div>
+              <dl className="flex gap-7">{([['Timed', pct(n.won)], ['Best key', activities.some((a) => a.best) ? `+${Math.max(...activities.map((a) => a.best ?? 0))}` : '–'], ['Deaths per key', two(n.deaths)]] as const).map(([k, v]) => <div key={k}><dt className="text-[0.8125rem] text-dim">{k}</dt><dd className="mt-0.5 text-xl font-semibold">{v}</dd></div>)}</dl>
+            </div>
+            <div className="mt-5">{rated.length > 1 ? <RatingChart key={toon.character} character={toon.character} points={rated.map((r) => ({ t: Date.parse(r.started_at), rating: r.rating!, what: `${r.activity} +${r.level}` }))} /> : <p className="text-dim">Your rating shows here after two finished keys.</p>}</div>
           </section>
+        )}
 
-          <section>
-            <h2>How you&apos;re playing</h2>
-            <div className="mt-2 overflow-x-auto"><table className="table max-w-3xl">
-              <thead><tr><th>Average</th><th>Season</th>{change && <><th>Last 20</th><th>Before that</th></>}</tr></thead>
-              <tbody>{rows.map(([label, k, f, better]) => {
-                const a = change?.recent[k] ?? null, b = change?.before[k] ?? null, moved = better && a != null && b != null && f(a) !== f(b);
-                return <tr key={k}><td>{label}</td><td className="font-semibold">{f(n[k])}</td>{change && <><td className={moved ? ((a! > b!) === (better > 0) ? 'text-good' : 'text-bad') : ''}>{f(a)}</td><td className="text-dim">{f(b)}</td></>}</tr>;
-              })}</tbody>
-            </table></div>
-          </section>
+        <section className="panel flex flex-col bg-linear-to-b from-[#0f3049] to-panel">
+          <h2>What to work on</h2>
+          {tips.length ? <ol className="mt-4 flex flex-1 flex-col gap-4">{tips.map((t) => (
+            <li key={t.title} className="border-l-2 border-teal pl-4">
+              <p className="font-medium">{t.title}</p><p className="mt-0.5 text-dim">{t.detail}</p>
+              {t.activity && <Link href={compare(t.activity)} className="mt-1.5 inline-flex items-center gap-1.5 font-medium text-teal hover:underline">Compare those {run}s<Icon name="arrow" className="size-4" /></Link>}
+            </li>
+          ))}</ol> : <p className="mt-3 text-dim">Nothing stands out yet. Play a few more {run}s and check back.</p>}
+        </section>
 
-          {cds.length > 0 && <section>
-            <h2>Cooldowns</h2>
-            <p className="mt-1 max-w-2xl text-dim">Average per {run}. Possible means pressed the moment it was ready. Holding one for a big moment is often right, so 100% isn&apos;t the goal.</p>
-            <div className="mt-2 overflow-x-auto"><table className="table max-w-3xl">
-              <thead><tr><th>Cooldown</th><th>Used</th><th>Possible</th><th>Share</th></tr></thead>
-              <tbody>{cds.map((c) => <tr key={c.ability}><td>{c.ability}</td><td>{one(c.used)}</td><td>{one(c.possible)}</td><td>{pct(c.share)}</td></tr>)}</tbody>
-            </table></div>
-          </section>}
+        <section className="panel xl:col-span-2">
+          <h2 className="mb-3">Last {Math.min(runs.length, 40)} {run}s</h2>
+          <RunStrip key={toon.key} mode={mode} runs={runs.slice(0, 40).reverse().map(({ id, activity, level, result, seconds, deaths, started_at }) => ({ id, activity, level, result, seconds, deaths, started_at }))} />
+        </section>
 
-          {!raid && <section><h2>Rating this season</h2><div className="mt-3 max-w-3xl overflow-x-auto"><div className="min-w-[36rem]"><RatingLine runs={runs} character={toon.character} /></div></div></section>}
+        <section className="panel">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2"><h2>How you&apos;re playing</h2>{change && <p className="text-[0.8125rem] text-dim">Change is your last 20 {run}s against the ones before</p>}</div>
+          <div className="overflow-x-auto"><table className="table">
+            <thead><tr><th>Average</th><th>Season</th>{change && <><th>Last 20</th><th>Change</th></>}{change && <th className="max-sm:hidden">Over time</th>}</tr></thead>
+            <tbody>{metrics.map((m) => { const k = m.scale ?? 1, a = change?.recent[m.key] ?? null, b = change?.before[m.key] ?? null; return (
+              <tr key={m.key}><td className="max-sm:whitespace-normal">{m.label}</td><td className="font-semibold">{m.show(n[m.key])}</td>{change && <><td>{m.show(a)}</td><td><Delta now={a == null ? null : a / k} before={b == null ? null : b / k} better={m.better} unit={m.unit} places={m.places} /></td></>}{change && <td className="max-sm:hidden"><Spark values={history(runs, m.key)} label={`${m.label} over the season`} /></td>}</tr>); })}</tbody>
+          </table></div>
+        </section>
 
-          <div className="grid gap-12 *:min-w-0 xl:grid-cols-[3fr_2fr]">
-            <section>
-              <h2>{raid ? 'Bosses' : 'Dungeons'}, weakest first</h2>
-              <div className="mt-2 overflow-x-auto"><table className="table">
-                <thead><tr><th>{raid ? 'Boss' : 'Dungeon'}</th><th>{raid ? 'Pulls' : 'Keys'}</th><th>{raid ? 'Kills' : 'Timed'}</th><th>{raid ? 'Fastest kill' : 'Best timed'}</th><th>Deaths per {run}</th></tr></thead>
-                <tbody>{activities.map((a) => <tr key={a.activity}><td><Link className="link" href={`/compare?mode=${mode}&activity=${encodeURIComponent(a.activity)}&toon=${encodeURIComponent(toon.key)}`}>{a.activity}</Link></td><td>{a.runs}</td><td>{raid ? a.wins : pct(a.share)}</td><td>{raid ? (a.fastest == null ? '–' : clock(a.fastest)) : a.best == null ? '–' : `+${a.best}`}</td><td>{two(a.deaths)}</td></tr>)}</tbody>
-              </table></div>
-            </section>
-            <section>
-              <h2>What kills you</h2>
-              {causes.length ? <ol className="mt-4 space-y-2.5">{causes.slice(0, 8).map((c) => (
-                <li key={c.cause}><div className="flex justify-between gap-3"><span>{c.cause}</span><span>{c.deaths}</span></div><div className="mt-1 h-1.5 bg-(--toon)" style={{ width: `${(100 * c.deaths) / causes[0].deaths}%` }} /></li>
-              ))}</ol> : <p className="mt-3 text-dim">No deaths recorded.</p>}
-            </section>
-          </div>
+        <section className="panel xl:self-start">
+          <h2>What kills you</h2>
+          {causes.length ? <ol className="mt-4 space-y-3.5">{causes.slice(0, 7).map((c) => <li key={c.cause}><div className="mb-1.5 flex justify-between gap-3"><span className="truncate">{c.cause}</span><span className="font-semibold">{c.deaths}</span></div><Meter value={(100 * c.deaths) / causes[0].deaths} /></li>)}</ol> : <p className="mt-3 text-dim">No deaths recorded.</p>}
+        </section>
 
-          <section>
-            <h2>Recent {run}s</h2>
-            <div className="mt-2 overflow-x-auto"><table className="table">
-              <thead><tr><th>{raid ? 'Boss' : 'Dungeon'}</th><th>{raid ? 'Difficulty' : 'Level'}</th><th>Result</th><th>Length</th><th>Your deaths</th><th>Teammates</th><th>Started</th></tr></thead>
-              <tbody>{toon.runs.slice(0, 15).map((r) => <tr key={r.id}><td>{r.activity}</td><td>{levelName(mode, r.level)}</td><td className={tone(r.result)}>{r.result}</td><td>{clock(r.seconds)}</td><td>{r.deaths}</td><td>{r.group_deaths}</td><td className="text-dim">{dateTime(r.started_at)}</td></tr>)}</tbody>
-            </table></div>
-          </section>
-        </main>
+        {!raid && <section className="panel">
+          <h2 className="mb-3">Dungeons, weakest first</h2>
+          <div className="overflow-x-auto"><table className="table">
+            <thead><tr><th>Dungeon</th><th className="left w-36">Timed</th><th>Keys</th><th>Best</th><th>Deaths per key</th></tr></thead>
+            <tbody>{activities.map((a) => <tr key={a.activity}><td><Link href={compare(a.activity)} className="font-medium hover:text-teal">{a.activity}</Link></td><td className="left"><span className="flex items-center gap-3"><span className="w-9">{pct(a.share)}</span><span className="w-20"><Meter value={a.share} className={a.share >= 80 ? 'bg-teal' : a.share >= 65 ? 'bg-azure' : 'bg-bad'} /></span></span></td><td>{a.runs}</td><td>{a.best == null ? '–' : `+${a.best}`}</td><td>{two(a.deaths)}</td></tr>)}</tbody>
+          </table></div>
+        </section>}
+
+        {cds.length > 0 && <section className={`panel ${raid ? 'xl:col-span-2' : 'xl:self-start'}`}>
+          <h2>Cooldowns</h2>
+          <ul className="mt-4 space-y-5">{cds.map((c) => <li key={c.ability}><div className="mb-1.5 flex items-baseline justify-between gap-3"><span>{c.ability}</span><span className="font-semibold">{pct(c.share)}</span></div><Meter value={c.share} /><p className="mt-1.5 text-[0.8125rem] text-dim">{one(c.used)} of {one(c.possible)} possible per {run}</p></li>)}</ul>
+          <p className="mt-5 text-[0.8125rem] text-dim">Possible means pressed the moment it was ready. Holding one for a big moment is often right, so 100% isn&apos;t the goal.</p>
+        </section>}
+
+        <section className="panel xl:col-span-2">
+          <h2 className="mb-3">Recent {run}s</h2>
+          <div className="overflow-x-auto"><table className="table">
+            <thead><tr><th>{raid ? 'Boss' : 'Dungeon'}</th><th>{raid ? 'Difficulty' : 'Level'}</th><th className="left">Result</th><th>Length</th><th>Your deaths</th><th>Teammates</th><th>Started</th></tr></thead>
+            <tbody>{runs.slice(0, 12).map((r) => <tr key={r.id}><td className="font-medium">{r.activity}</td><td>{levelName(mode, r.level)}</td><td className="left"><Result result={r.result} /></td><td>{clock(r.seconds)}</td><td>{r.deaths}</td><td>{r.group_deaths}</td><td className="text-dim">{dateTime(r.started_at)}</td></tr>)}</tbody>
+          </table></div>
+        </section>
       </div>
     </Shell>
   );
