@@ -33,6 +33,8 @@ create table if not exists public.runs (
   bosses jsonb not null default '[]',
   uploaded_at timestamptz not null default now()
 );
+-- What the coach looks at: burst windows, spending, defensives.
+alter table public.runs add column if not exists coach jsonb;
 create index if not exists runs_season_mode_started on public.runs (season, mode, started_at desc);
 
 -- Numbers from similar players, filled by the Warcraft Logs step.

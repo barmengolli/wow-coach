@@ -35,3 +35,28 @@ test('raid wipes and kills count, old raids do not', async () => {
   const out = await run([...pull(0, 3004, 0), ...pull(100, 3004, 1), ...pull(200, 2522, 1)]);
   assert.deepEqual(out.map((r) => [r.mode, r.result, r.level]), [['raid', 'Wipe', 15], ['raid', 'Kill', 15]]);
 });
+
+const buff = (s, on, name) => `${at(s)}  SPELL_AURA_${on ? 'APPLIED' : 'REMOVED'},${ME},${ME},9,"${name}",0x1,BUFF`;
+// A hit on you: health is logged after the hit.
+const ouch = (s, amount, left, max = 1000) => `${at(s)}  SPELL_DAMAGE,${MOB},${ME},7,"Smash",0x1,Player-1-A,0,${left},${max},${Array(15).fill(0).join(',')},${amount},${amount},-1,8,0,0,0,nil,nil,nil,ST`;
+const key = (lines) => run([`${at(0)}  CHALLENGE_MODE_START,"Murder Row",2813,587,14,[]`, info(0), ...lines, `${at(1500)}  CHALLENGE_MODE_END,2813,1,14,1500000,404.7,3157.2`]);
+
+test('a burst window counts strikes, not the spells they fire for free', async () => {
+  const lines = [cast(10, 'Ascendance'), buff(10, true, 'Ascendance')];
+  for (let i = 1; i <= 10; i++) lines.push(cast(10 + i, 'Windstrike'), cast(10 + i, 'Lightning Bolt'));
+  lines.push(cast(21, 'Voltaic Blaze'), cast(22, 'Ghost Wolf'), cast(23, 'Windstrike'), cast(23.2, 'Wind Shear'), cast(24, 'Crash Lightning'), buff(25, false, 'Ascendance'));
+  const [r] = await key(lines);
+  assert.deepEqual(r.coach.burst, { windows: 1, short: 0, full: 1, strikes: 12, presses: 14, idle: 0, other: { 'Ghost Wolf': 1 } });
+});
+test('spenders count as full only at the cap, and free casts are left out', async () => {
+  const [r] = await key([mw(1, 'SPELL_AURA_APPLIED'), mw(2, 'SPELL_AURA_APPLIED_DOSE', ',10'), cast(3, 'Tempest'), mw(3, 'SPELL_AURA_REMOVED'), cast(4, 'Chain Lightning'), mw(5, 'SPELL_AURA_APPLIED_DOSE', ',6'), mw(6, 'SPELL_AURA_REMOVED'), cast(6.05, 'Lightning Bolt')]);
+  assert.deepEqual(r.coach.spend, { casts: 2, full: 1 });
+});
+test('a death says how fast it was and what was ready', async () => {
+  const die = (s) => `${at(s)}  UNIT_DIED,0000,nil,0x80000000,0x80000000,${ME},0`;
+  const [r] = await key([cast(1, 'Astral Shift'), buff(20, true, 'Overflowing Maelstrom'), ouch(30, 100, 900), ouch(34, 500, 400), ouch(35, 400, 0), die(35), ouch(200, 1000, 0), die(200)]);
+  const [slow, fast] = r.death_log;
+  assert.equal(slow.fell_in, 1); assert.equal(slow.last_hit_from, 40); assert.equal(slow.heal_ready, true); assert.equal(slow.defensives[0].state, 'recharging');
+  assert.equal(fast.fell_in, 0); assert.equal(fast.last_hit_from, 100); assert.equal(fast.defensives[0].state, 'ready');
+  assert.deepEqual(slow.taken, [{ what: 'Smash', share: 100 }]);
+});

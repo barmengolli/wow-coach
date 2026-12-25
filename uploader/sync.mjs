@@ -5,7 +5,7 @@
 import { createInterface } from 'node:readline/promises';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { readLog, SEASONS } from './parser.mjs';
+import { readLog, SEASONS, VERSION } from './parser.mjs';
 
 const here = import.meta.dirname, CONFIG = path.join(here, 'config.json'), STATE = path.join(here, 'state.json');
 const DEFAULT_LOGS = 'C:\\Program Files (x86)\\World of Warcraft\\_retail_\\Logs';
@@ -80,7 +80,8 @@ async function send(config, runs) {
 
 const config = await settings();
 if (!existsSync(config.logs)) { console.error(`Can't find ${config.logs}. Fix "logs" in uploader/config.json.`); process.exit(1); }
-const state = all ? {} : readJson(STATE, {});
+const before = readJson(STATE, {}), state = all || before.version !== VERSION ? { version: VERSION } : before;
+if (before.version !== VERSION && Object.keys(before).length) console.log('The log reader has learned something new, so every log is read once more.');
 const todo = findLogs(config.logs).filter(([key, f]) => state[key] !== f.size);
 console.log(todo.length ? `${todo.length} new or changed logs.` : 'Nothing new.');
 

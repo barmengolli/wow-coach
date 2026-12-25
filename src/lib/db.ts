@@ -9,7 +9,7 @@ export const missingSettings = () => REQUIRED.filter((k) => !process.env[k]);
 let client: SupabaseClient | undefined;
 export const db = () => (client ??= createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!, { auth: { persistSession: false, autoRefreshToken: false } }));
 
-const LIST = 'id,mode,season,started_at,character,spec_id,activity,level,result,seconds,rating,score,dps,active,cd_used,cd_possible,cd_cut,potions,potions_possible,resource_wasted,overheal,kicks,deaths,early_deaths,group_deaths,death_log,cooldowns';
+const LIST = 'id,mode,season,started_at,character,spec_id,activity,level,result,seconds,rating,score,dps,active,cd_used,cd_possible,cd_cut,potions,potions_possible,resource_wasted,overheal,kicks,deaths,early_deaths,group_deaths,death_log,cooldowns,coach';
 const PAGE = 1000; // Supabase returns at most this many rows per request
 
 export async function listRuns(mode: Mode): Promise<Run[]> {

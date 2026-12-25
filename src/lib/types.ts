@@ -1,12 +1,29 @@
 export type Mode = 'mplus' | 'raid';
 export type Result = 'Timed' | 'Over time' | 'Not finished' | 'Kill' | 'Wipe';
 
+export type Death = {
+  second: number; cause: string; after_other: boolean;
+  // Missing on runs sent before the coach existed.
+  last_hit_from?: number | null; // health before the last hit, in percent
+  fell_in?: number | null; // seconds from 80% health to dead; null when you were already low for a while
+  taken?: { what: string; share: number }[];
+  defensives?: { ability: string; state: 'up' | 'ready' | 'recharging' }[];
+  heal_ready?: boolean | null;
+};
+export type Coach = {
+  burst?: { windows: number; short: number; full: number; strikes: number; presses: number; idle: number; other: Record<string, number> };
+  spend?: { casts: number; full: number };
+  defensives?: Record<string, number>;
+  self_heals?: number;
+};
+
 export type Run = {
   id: string; mode: Mode; season: string; started_at: string; character: string; spec_id: number; activity: string; level: number; result: Result; seconds: number;
   rating: number | null; score: number | null; dps: number; active: number | null; cd_used: number; cd_possible: number; cd_cut: number; potions: number; potions_possible: number;
   resource_wasted: number | null; overheal: number | null; kicks: number; deaths: number; early_deaths: number; group_deaths: number;
-  death_log: { second: number; cause: string; after_other: boolean }[];
+  death_log: Death[];
   cooldowns: { ability: string; used: number; possible: number }[];
+  coach: Coach | null;
 };
 export type RunDetail = Run & {
   casts: { ability: string; casts: number; per_minute: number }[];

@@ -5,12 +5,11 @@ import { createReadStream, readFileSync } from 'node:fs';
 const load = (name) => JSON.parse(readFileSync(new URL(`../data/${name}.json`, import.meta.url), 'utf8'));
 export const SEASONS = load('seasons');
 export const SPECS = load('specs');
+export const VERSION = 2; // raise this when the summary changes, and the uploader reads every log again
 
 // Buffs worth following: each spec's burst window and the buff that makes its self-heal strong.
 const WATCHED = new Set(Object.values(SPECS).flatMap((s) => [s.burst?.aura, s.selfHeal?.ready]).filter(Boolean));
 const OFF_GCD = 0.06; // casts closer together than this are one button press
-// Pressed alongside other buttons, so they don't cost a turn.
-const OFF_GLOBAL = new Set(['Ascendance', 'Ancestral Call', 'Blood Fury', 'Berserking', 'Wind Shear', 'Astral Shift', 'Bloodlust', 'Heroism', 'Spirit Walk', 'Healthstone', ...['Potion of Recklessness', "Light's Potential", 'Liquid Luster']]);
 
 const DAMAGE = new Set(['SPELL_DAMAGE', 'SPELL_PERIODIC_DAMAGE', 'RANGE_DAMAGE', 'SWING_DAMAGE']);
 const HEAL = new Set(['SPELL_HEAL', 'SPELL_PERIODIC_HEAL']);
@@ -125,7 +124,9 @@ function coach(r, spec) {
     for (const w of windows) {
       if (w.end - w.start < seconds - 1) { short++; continue; } // ended early: you died or the run did
       full++; let prev = w.start;
-      const buttons = log.filter((x) => x.t > w.start + OFF_GCD && x.t <= w.end && !OFF_GLOBAL.has(x.what) && !(freed.includes(x.what) && near(strikes, x.t)));
+      const inside = log.filter((x) => x.t > w.start + OFF_GCD && x.t <= w.end && !(freed.includes(x.what) && near(strikes, x.t)));
+      // Anything pressed within 0.6 seconds of another button is a trinket, a kick or similar and costs no turn.
+      const buttons = inside.filter((x) => strikes.includes(x.what) || fine.includes(x.what) || !inside.some((y) => y !== x && Math.abs(y.t - x.t) < 0.6));
       for (const x of buttons) {
         if (x.t - prev > 2) idle += x.t - prev - 1.2;
         prev = x.t; presses++;

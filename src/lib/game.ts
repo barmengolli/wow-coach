@@ -4,7 +4,7 @@ import type { Mode, Result } from './types';
 
 export const season = seasons[seasons.length - 1];
 
-type Spec = { className: string; name: string; role: string; cooldowns: Record<string, number>; resource: { name: string } | null };
+type Spec = { className: string; name: string; role: string; cooldowns: Record<string, number>; resource: { name: string } | null; burst?: { aura: string }; spend?: { full: number }; selfHeal?: { ability: string }; defensives?: Record<string, unknown> };
 const byId = specs as unknown as Record<string, Spec>;
 export const specOf = (id: number): Spec => byId[id] ?? { className: 'Unknown', name: `Spec ${id}`, role: 'DPS', cooldowns: {}, resource: null };
 export const specName = (id: number) => { const s = specOf(id); return `${s.name} ${s.className}`; };

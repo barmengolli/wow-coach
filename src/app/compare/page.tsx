@@ -6,8 +6,8 @@ import { requireLogin } from '@/lib/auth';
 import { getRuns, listRuns } from '@/lib/db';
 import { clock, dateTime, dayOf, one, pct, thousands } from '@/lib/format';
 import { levelName, parseMode, specName, specOf, won } from '@/lib/game';
-import { toonKey, toons } from '@/lib/stats';
-import type { Run, RunDetail } from '@/lib/types';
+import { neverPressed, review, toonKey, toons } from '@/lib/stats';
+import type { Death, Run, RunDetail } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 type Search = Promise<Record<string, string | string[] | undefined>>;
@@ -72,7 +72,7 @@ export default async function Compare({ searchParams }: { searchParams: Search }
           </> : <p className="mt-2 text-dim">Nothing matches. Try another level or character.</p>}
         </section>
 
-        {A && B && <SideBySide a={A} b={B} />}
+        {A && B && <SideBySide a={A} b={B} unused={[A, B].map((r) => neverPressed(runs.filter((x) => toonKey(x) === toonKey(r))))} />}
       </div>
     </Shell>
   );
@@ -80,7 +80,7 @@ export default async function Compare({ searchParams }: { searchParams: Search }
 
 type Row = { label: string; a: string; b: string; x?: number | null; y?: number | null; better?: 'a' | 'b' };
 
-function SideBySide({ a, b }: { a: RunDetail; b: RunDetail }) {
+function SideBySide({ a, b, unused }: { a: RunDetail; b: RunDetail; unused: Set<string>[] }) {
   const mode = a.mode, raid = mode === 'raid', same = toonKey(a) === toonKey(b), finished = a.result !== 'Not finished' && b.result !== 'Not finished';
   const row = (label: string, pick: (r: RunDetail) => number | null, show: (x: number | null) => string, dir: -1 | 0 | 1 = 0): Row => {
     const x = pick(a), y = pick(b), differs = x != null && y != null && show(x) !== show(y);
@@ -89,12 +89,16 @@ function SideBySide({ a, b }: { a: RunDetail; b: RunDetail }) {
   const whole = (x: number | null) => (x == null ? '–' : String(x)), played = same ? 1 : 0;
   const names = (pick: (r: RunDetail) => string[]) => [...new Set([...pick(a), ...pick(b)])];
   const wasted = (specOf(a.spec_id).resource ?? specOf(b.spec_id).resource)?.name;
+  const { burst, spend, selfHeal } = same ? specOf(a.spec_id) : ({} as Partial<ReturnType<typeof specOf>>);
   const lengthDir = raid ? (won(a.result) !== won(b.result) ? 0 : won(a.result) ? -1 : 1) : finished && a.level === b.level ? -1 : 0;
 
   const result = [row('Length', (r) => r.seconds, (x) => (x == null ? '–' : clock(x)), lengthDir), row('Your deaths', (r) => r.deaths, whole, -1), row('Teammate deaths', (r) => r.group_deaths, whole, -1)];
   const play = [
     row('Damage per second', (r) => r.dps, thousands, played), row('Active in combat', (r) => r.active, pct, played),
     ...(wasted ? [row(`${wasted} wasted`, (r) => r.resource_wasted, pct, played ? -1 : 0)] : []),
+    ...(burst && a.coach && b.coach ? [row(`Strikes per ${burst.aura}`, (r) => (r.coach?.burst?.full ? r.coach.burst.strikes / r.coach.burst.full : null), one, played)] : []),
+    ...(spend && a.coach && b.coach ? [row(`Spenders at ${spend.full} stacks`, (r) => (r.coach?.spend?.casts ? (100 * r.coach.spend.full) / r.coach.spend.casts : null), pct, played)] : []),
+    ...(selfHeal && a.coach && b.coach ? [row(`${selfHeal.ability}s`, (r) => r.coach?.self_heals ?? null, whole)] : []),
     ...(a.overheal != null || b.overheal != null ? [row('Overhealing', (r) => r.overheal, pct)] : []),
     ...(a.kicks || b.kicks ? [row('Interrupts', (r) => r.kicks, whole, raid ? 0 : played)] : []),
     ...names((r) => r.cooldowns.map((c) => c.ability)).map((n): Row => { const c = (r: RunDetail) => r.cooldowns.find((k) => k.ability === n), t = (r: RunDetail) => (c(r) ? `${c(r)!.used} of ${c(r)!.possible}` : '–'), v = (r: RunDetail) => (c(r) ? c(r)!.used / c(r)!.possible : null); return { label: n, a: t(a), b: t(b), x: v(a), y: v(b) }; }),
@@ -114,11 +118,18 @@ function SideBySide({ a, b }: { a: RunDetail; b: RunDetail }) {
         <div className="space-y-9"><Group title="Result" rows={result} /><Group title="How you played" rows={play} note={same ? undefined : 'These are different specs, so the better side isn\u2019t marked here.'} /></div>
         <div className="space-y-9">
           {casts.length > 0 && <Group title="Casts per minute of combat" rows={casts} shared />}
-          {a.deaths + b.deaths > 0 && <div><h3 className="font-semibold">Your deaths</h3><div className="mt-3 grid grid-cols-2 gap-6">{[a, b].map((r, i) => <ul key={r.id} className={`space-y-1.5 ${i ? 'text-right' : ''}`}>{r.death_log.length ? r.death_log.map((d) => <li key={d.second}>{d.cause}<span className="block text-[0.8125rem] text-dim">at {clock(d.second)}{d.after_other ? ', after a teammate' : ''}</span></li>) : <li className="text-dim">None</li>}</ul>)}</div></div>}
+          {a.deaths + b.deaths > 0 && <div><h3 className="font-semibold">Your deaths</h3><div className="mt-3 grid grid-cols-2 gap-6">{[a, b].map((r, i) => <ul key={r.id} className={`space-y-1.5 ${i ? 'text-right' : ''}`}>{r.death_log.length ? r.death_log.map((d) => <li key={d.second}>{d.cause}<span className="block text-[0.8125rem] text-dim">at {clock(d.second)}{d.after_other ? ', after a teammate' : ''}</span><How d={d} unused={unused[i]} heal={specOf(r.spec_id).selfHeal?.ability} /></li>) : <li className="text-dim">None</li>}</ul>)}</div></div>}
         </div>
       </div>
     </section>
   );
+}
+
+// How the death went, and what could have answered it.
+function How({ d, unused, heal }: { d: Death; unused: Set<string>; heal?: string }) {
+  const v = review(d, unused, heal); if (!v) return null;
+  const speed = d.fell_in == null ? 'Low for a while first' : d.fell_in < 1 ? 'Healthy to dead in under a second' : `Healthy to dead in ${Math.round(d.fell_in)} s`;
+  return <span className="block text-[0.8125rem] text-dim">{speed}. {v.answer === 'up' ? 'A defensive was already on.' : v.ready.length ? <span className={v.answer === 'had' ? 'text-bad' : ''}>{v.ready.join(' and ')} ready.</span> : 'Nothing was ready.'}</span>;
 }
 
 function Side({ slot, run, right = false }: { slot: 'A' | 'B'; run: RunDetail; right?: boolean }) {

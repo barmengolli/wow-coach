@@ -14,6 +14,8 @@ function clean(input: unknown) {
   for (const k of NUMBER) { if (!Number.isFinite(row[k])) return null; out[k] = row[k]; }
   for (const k of MAYBE_NUMBER) { if (row[k] != null && !Number.isFinite(row[k])) return null; out[k] = row[k] ?? null; }
   for (const k of LIST) { if (!Array.isArray(row[k]) || row[k].length > 200) return null; out[k] = row[k]; }
+  if (row.coach != null && (typeof row.coach !== 'object' || JSON.stringify(row.coach).length > 5000)) return null;
+  out.coach = row.coach ?? null;
   return out;
 }
 

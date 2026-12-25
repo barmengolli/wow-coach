@@ -6,7 +6,7 @@ import { requireLogin } from '@/lib/auth';
 import { listRuns } from '@/lib/db';
 import { clock, dateTime, one, pct, thousands, two, whole } from '@/lib/format';
 import { DIFFICULTY, levelName, parseMode, specName, specOf } from '@/lib/game';
-import { byActivity, cooldownUse, focus, history, killers, numbers, toons, trend, type Numbers } from '@/lib/stats';
+import { byActivity, cooldownUse, deathReview, focus, history, killers, numbers, toons, trend, type Numbers } from '@/lib/stats';
 
 export const dynamic = 'force-dynamic';
 type Search = Promise<Record<string, string | string[] | undefined>>;
@@ -18,7 +18,7 @@ export default async function Overview({ searchParams }: { searchParams: Search 
   if (!all.length) return <Shell mode={mode} page="overview" toons={[]}><Empty mode={mode} /></Shell>;
 
   const toon = all.find((t) => t.key === q.toon) ?? all[0], { runs } = toon, spec = specOf(toon.specId), run = raid ? 'pull' : 'key';
-  const n = numbers(runs), change = trend(runs), activities = byActivity(runs), causes = killers(runs), cds = cooldownUse(runs), tips = focus(runs, raid);
+  const n = numbers(runs), change = trend(runs), activities = byActivity(runs), causes = killers(runs), cds = cooldownUse(runs), tips = focus(runs, raid), falls = deathReview(runs);
   const rated = all.filter((t) => t.character === toon.character).flatMap((t) => t.runs).filter((r) => r.rating).sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
   const compare = (activity: string) => `/compare?mode=${mode}&activity=${encodeURIComponent(activity)}&toon=${encodeURIComponent(toon.key)}`;
   const killed = activities.filter((a) => a.wins).length, best = Math.max(0, ...runs.filter((r) => r.result === 'Kill').map((r) => (r.level === 17 ? 13 : r.level)));
@@ -31,6 +31,9 @@ export default async function Overview({ searchParams }: { searchParams: Search 
     { label: 'Active in combat', key: 'active', show: pct, better: 1, unit: ' pts' },
     { label: 'Major cooldowns used', key: 'cooldowns', show: pct, better: 0, unit: ' pts' },
     ...(spec.resource ? [{ label: `${spec.resource.name} wasted`, key: 'wasted', show: pct, better: -1, unit: ' pts' } as Metric] : []),
+    ...(spec.burst ? [{ label: `Strikes per ${spec.burst.aura}`, key: 'strikes', show: one, better: 1, places: 1 } as Metric] : []),
+    ...(spec.spend ? [{ label: `Spenders at ${spec.spend.full} stacks`, key: 'fullSpends', show: pct, better: 1, unit: ' pts' } as Metric] : []),
+    ...(spec.selfHeal ? [{ label: `${spec.selfHeal.ability}s per ${run}`, key: 'selfHeals', show: one, better: 0, places: 1 } as Metric] : []),
     ...(n.kicks ? [{ label: `Interrupts per ${run}`, key: 'kicks', show: one, better: raid ? 0 : 1, places: 1 } as Metric] : []),
   ] as Metric[]).filter((m) => n[m.key] != null);
 
@@ -88,8 +91,9 @@ export default async function Overview({ searchParams }: { searchParams: Search 
         </section>
 
         <section className="panel xl:self-start">
-          <h2>What kills you</h2>
-          {causes.length ? <ol className="mt-4 space-y-3.5">{causes.slice(0, 7).map((c) => <li key={c.cause}><div className="mb-1.5 flex justify-between gap-3"><span className="truncate">{c.cause}</span><span className="font-semibold">{c.deaths}</span></div><Meter value={(100 * c.deaths) / causes[0].deaths} /></li>)}</ol> : <p className="mt-3 text-dim">No deaths recorded.</p>}
+          <h2>How you die</h2>
+          {falls.total > 0 && <Falls {...falls} />}
+          {causes.length ? <ol className="mt-4 space-y-3.5">{causes.slice(0, falls.total ? 5 : 7).map((c) => <li key={c.cause}><div className="mb-1.5 flex justify-between gap-3"><span className="truncate">{c.cause}</span><span className="font-semibold">{c.deaths}</span></div><Meter value={(100 * c.deaths) / causes[0].deaths} /></li>)}</ol> : <p className="mt-3 text-dim">No deaths recorded.</p>}
         </section>
 
         {!raid && <section className="panel">
@@ -115,5 +119,17 @@ export default async function Overview({ searchParams }: { searchParams: Search 
         </section>
       </div>
     </Shell>
+  );
+}
+
+const ANSWERS = [['had', 'Something was ready', 'bg-bad'], ['none', 'Nothing was ready', 'bg-late'], ['up', 'Defensive already on', 'bg-azure'], ['fast', 'Too fast to react', 'bg-dim/60']] as const;
+function Falls({ total, count }: ReturnType<typeof deathReview>) {
+  return (
+    <div className="mt-3 mb-6">
+      <div aria-hidden="true" className="flex h-2.5 gap-0.5 overflow-hidden rounded-full">{ANSWERS.map(([k, , color]) => count[k] > 0 && <span key={k} className={color} style={{ flexGrow: count[k] }} />)}</div>
+      <ul className="mt-3 space-y-1.5">{ANSWERS.map(([k, label, color]) => <li key={k} className="flex items-center gap-2.5"><i className={`size-2.5 rounded-xs ${color}`} /><span className="flex-1">{label}</span><span className="font-semibold">{count[k]}</span></li>)}</ul>
+      <p className="mt-3 text-[0.8125rem] text-dim">Of {total} deaths. Too fast means under 2 seconds from 80% health to dead.</p>
+      <h3 className="mt-6 -mb-1 font-semibold">What kills you</h3>
+    </div>
   );
 }
