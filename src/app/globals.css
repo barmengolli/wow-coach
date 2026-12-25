@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Archivo Variable", system-ui, sans-serif;
+  --color-night: #1c2136;
+  --color-raised: #272e49;
+  --color-rule: #3a4364;
+  --color-ink: #eceaf4;
+  --color-dim: #a9b0cc;
+  --color-good: #7fd6a0;
+  --color-late: #ecc25c;
+  --color-bad: #f28a7c;
+}
+
+/* --toon is the class color of the character being shown. It is the page's only accent. */
+:root { --toon: #a9b0cc; color-scheme: dark; }
+body { background: var(--color-night); color: var(--color-ink); font-variant-numeric: tabular-nums; }
+h1, h2 { font-stretch: 85%; font-weight: 640; letter-spacing: -0.01em; }
+h1 { font-size: 2.1rem; line-height: 1.1; }
+h2 { font-size: 1.25rem; line-height: 1.25; }
+:focus-visible { outline: 2px solid var(--toon); outline-offset: 2px; }
+
+@layer components {
+  .field { @apply rounded-sm border border-rule bg-raised px-2.5 py-1.5 text-ink; }
+  .table { @apply w-full border-collapse text-[0.94rem]; }
+  .table th { @apply border-b border-rule px-2 py-2 text-right text-sm font-normal text-dim whitespace-nowrap; }
+  .table td { @apply border-b border-rule/50 px-2 py-2 text-right whitespace-nowrap; }
+  .table th:first-child, .table td:first-child { @apply pl-0 text-left; }
+  .table .left { @apply text-left; }
+  .table td:first-child { @apply max-sm:whitespace-normal; }
+  .table th, .table td { @apply max-sm:px-1.5; }
+  .link { @apply underline decoration-rule underline-offset-4 hover:decoration-current; }
+}

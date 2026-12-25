@@ -1,0 +1,19 @@
+import seasons from '@data/seasons.json';
+import specs from '@data/specs.json';
+import type { Mode, Result } from './types';
+
+export const season = seasons[seasons.length - 1];
+
+type Spec = { className: string; name: string; role: string; cooldowns: Record<string, number>; resource: { name: string } | null };
+const byId = specs as unknown as Record<string, Spec>;
+export const specOf = (id: number): Spec => byId[id] ?? { className: 'Unknown', name: `Spec ${id}`, role: 'DPS', cooldowns: {}, resource: null };
+export const specName = (id: number) => { const s = specOf(id); return `${s.name} ${s.className}`; };
+
+// The colors players already know each class by.
+const CLASS_COLORS: Record<string, string> = { 'Death Knight': '#e8485f', 'Demon Hunter': '#c069e0', Druid: '#ff8a2b', Evoker: '#4db39b', Hunter: '#aad372', Mage: '#3fc7eb', Monk: '#2fe89b', Paladin: '#f48cba', Priest: '#f2f0ea', Rogue: '#fff468', Shaman: '#4d9bf0', Warlock: '#9d9ef2', Warrior: '#d0a77c' };
+export const colorOf = (specId: number) => CLASS_COLORS[specOf(specId).className] ?? '#c9cede';
+
+export const DIFFICULTY: Record<number, string> = { 17: 'Raid Finder', 14: 'Normal', 15: 'Heroic', 16: 'Mythic' };
+export const levelName = (mode: Mode, level: number) => (mode === 'mplus' ? `+${level}` : DIFFICULTY[level] ?? String(level));
+export const won = (r: Result) => r === 'Timed' || r === 'Kill';
+export const parseMode = (v: string | string[] | undefined): Mode => (v === 'raid' ? 'raid' : 'mplus');

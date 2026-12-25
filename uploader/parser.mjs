@@ -1,0 +1,199 @@
+// Reads one World of Warcraft combat log and yields a summary per Mythic+ key and per raid pull.
+// Only the log owner's numbers are kept. No other player's name leaves this file.
+import { createReadStream, readFileSync } from 'node:fs';
+
+const load = (name) => JSON.parse(readFileSync(new URL(`../data/${name}.json`, import.meta.url), 'utf8'));
+export const SEASONS = load('seasons');
+export const SPECS = load('specs');
+
+const DAMAGE = new Set(['SPELL_DAMAGE', 'SPELL_PERIODIC_DAMAGE', 'RANGE_DAMAGE', 'SWING_DAMAGE']);
+const HEAL = new Set(['SPELL_HEAL', 'SPELL_PERIODIC_HEAL']);
+const ENERGIZE = new Set(['SPELL_ENERGIZE', 'SPELL_PERIODIC_ENERGIZE']);
+const POTIONS = new Set(['Potion of Recklessness', "Light's Potential", 'Liquid Luster']);
+// Fired by other abilities or by the dungeon, so they are not button presses.
+const NOT_PRESSED = new Set(['Reclamation', "Light's Blessing", 'Infliction of Sorrow', 'Exterminate', 'Soul Fragment', 'Doom Winds', 'Empower Rune Weapon', 'Bounce', 'Order Up!', 'Sheltered', 'Snowdrift', 'Harsh Winds', 'Defensive Stance', 'Vine Grip', 'Primal Awakening', 'Condensed Mass', 'Demonic Gateway', 'Placing Offering', 'Interrogate', 'Void-Touched', 'Totemic Projection', 'Thorn Bloom', 'Emberwing Heatwave', 'Nullsight', 'Empowering Venom']);
+const RAID_DIFFICULTIES = new Set([14, 15, 16, 17]);
+const MINE = 0x1, PLAYER = 0x400;
+
+const round = (x, places = 0) => Math.round(x * 10 ** places) / 10 ** places;
+const add = (map, key, n) => map.set(key, (map.get(key) ?? 0) + n);
+const top = (map, n) => [...map].sort((a, b) => b[1] - a[1]).slice(0, n);
+
+export function fields(s) {
+  const out = []; let cur = '', quoted = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '"') quoted = !quoted;
+    else if (c === ',' && !quoted) { out.push(cur); cur = ''; }
+    else cur += c;
+  }
+  out.push(cur); return out;
+}
+
+const dayCache = new Map();
+// "12/24/2026 14:33:59.179-7" -> milliseconds since 1970
+export function timeOf(stamp) {
+  const sp = stamp.indexOf(' '), date = stamp.slice(0, sp), t = stamp.slice(sp + 1);
+  let day = dayCache.get(date);
+  if (day === undefined) { const [m, d, y] = date.split('/').map(Number); day = Date.UTC(y, m - 1, d); dayCache.set(date, day); }
+  const [h, mi, rest] = t.split(':'), m = /^(\d+\.\d+)([-+]\d+(?:\.\d+)?)?/.exec(rest);
+  const offset = m[2] === undefined ? -new Date(day).getTimezoneOffset() / 60 : Number(m[2]);
+  return day + (Number(h) - offset) * 3600e3 + Number(mi) * 60e3 + Math.round(Number(m[1]) * 1000);
+}
+
+const seasonAt = (ms) => SEASONS.filter((s) => Date.parse(s.start) - 864e5 <= ms).at(-1) ?? null;
+
+function begin(mode, t, info) {
+  return { mode, t0: t, last: t, ...info, end: null, damage: 0, healing: 0, overhealing: 0, kicks: 0, who: new Map(), specs: new Map(), deaths: [], others: [], hits: [], fighting: new Set(), presses: [], casts: new Map(), castTimes: new Map(), gained: new Map(), lost: new Map(), aura: { stack: 0, paired: false, gained: 0, wasted: 0 }, bosses: [] };
+}
+
+function finish(r, season) {
+  if (!r.who.size) return null;
+  const guid = top(r.who, 1)[0][0], name = r.names.get(guid), specId = r.specs.get(guid) ?? 0;
+  const spec = SPECS[specId] ?? { role: 'DPS', cooldowns: {}, resource: null };
+  const seconds = r.end ? r.end.seconds : round((r.last - r.t0) / 1000);
+  if (seconds < (r.mode === 'mplus' && !r.end ? 120 : 10)) return null;
+
+  // Stretches of fighting: seconds with damage, joined over gaps of up to 5 seconds.
+  const segs = [];
+  for (const s of [...r.fighting].sort((a, b) => a - b)) {
+    const g = segs.at(-1);
+    if (g && s - g[1] <= 5) g[1] = s + 1; else segs.push([s, s + 1]);
+  }
+  const fights = segs.filter(([a, b]) => b - a >= 3);
+  const presses = r.presses.map((t) => t / 1000).sort((a, b) => a - b), died = r.deaths.map((d) => d.t / 1000);
+  let combat = 0, idle = 0, p = 0;
+  for (const [a, b] of fights) {
+    while (p < presses.length && presses[p] < a) p++;
+    let prev = a;
+    const step = (t) => {
+      const gap = t - prev;
+      if (!(gap > 2.5 && died.some((d) => d >= prev - 1 && d <= t))) { combat += gap; if (gap > 2.5) idle += gap - 1.5; }
+      prev = t;
+    };
+    while (p < presses.length && presses[p] <= b) step(presses[p++]);
+    step(b);
+  }
+  const from = fights[0]?.[0] ?? r.t0 / 1000, to = fights.at(-1)?.[1] ?? r.last / 1000;
+
+  let cut = 0;
+  const cooldowns = Object.entries(spec.cooldowns).map(([ability, cd]) => {
+    const uses = [];
+    for (const t of (r.castTimes.get(ability) ?? []).map((x) => x / 1000)) if (!uses.length || t - uses.at(-1) > 5) uses.push(t);
+    for (const t of uses) {
+      const f = fights.find(([a, b]) => a - 3 <= t && t <= b);
+      if (!f || f[1] - t < 8 || died.some((d) => d - t >= 0 && d - t <= 8)) cut++;
+    }
+    return { ability, used: uses.length, possible: Math.max(uses.length, Math.floor((to - from) / cd) + 1) };
+  });
+
+  let wasted = null;
+  if (spec.resource) {
+    const { aura, power } = spec.resource;
+    const lost = aura ? r.aura.wasted : r.lost.get(String(power)) ?? 0, all = lost + (aura ? r.aura.gained : r.gained.get(String(power)) ?? 0);
+    wasted = all ? round((100 * lost) / all, 1) : null;
+  }
+
+  const limit = season.timers[r.activity];
+  const result = r.mode === 'raid' ? (r.end.success ? 'Kill' : 'Wipe') : !r.end ? 'Not finished' : seconds <= limit * 60 ? 'Timed' : 'Over time';
+  return {
+    id: `${guid}-${r.t0}`, mode: r.mode, season: season.id, started_at: new Date(r.t0).toISOString(), character: name, spec_id: specId, activity: r.activity, level: r.level, result, seconds: Math.round(seconds),
+    rating: r.end?.rating ?? null, score: r.end?.score ?? null,
+    dps: Math.round(r.damage / Math.max(seconds, 1)), active: combat > 10 ? round(100 * (1 - idle / combat), 1) : null,
+    cd_used: cooldowns.reduce((n, c) => n + c.used, 0), cd_possible: cooldowns.reduce((n, c) => n + c.possible, 0), cd_cut: cut,
+    potions: [...r.casts].reduce((n, [a, c]) => n + (POTIONS.has(a) ? c : 0), 0), potions_possible: Math.floor((to - from) / 300) + 1,
+    resource_wasted: wasted, overheal: spec.role === 'Healer' && r.healing ? round((100 * r.overhealing) / r.healing, 1) : null,
+    kicks: r.kicks, deaths: r.deaths.length, early_deaths: r.deaths.filter((d) => d.t - r.t0 <= 90e3).length, group_deaths: r.others.length,
+    death_log: r.deaths.map((d) => ({ second: Math.round((d.t - r.t0) / 1000), cause: d.cause, after_other: d.afterOther })),
+    cooldowns, casts: top(r.casts, 14).filter(([, n]) => n > 1).map(([ability, n]) => ({ ability, casts: n, per_minute: round(n / Math.max(combat / 60, 0.1), 2) })), bosses: r.bosses,
+  };
+}
+
+export async function* readLog(path) {
+  let r = null, inside = true, rest = '';
+  const names = new Map(), done = [];
+  const close = () => { const season = r && seasonAt(r.t0); if (season) { const s = finish(r, season); if (s) done.push(s); } r = null; };
+
+  const onLine = (line) => {
+    const gap = line.indexOf('  '); if (gap < 0) return;
+    const comma = line.indexOf(',', gap), ev = line.slice(gap + 2, comma < 0 ? undefined : comma);
+    const at = () => timeOf(line.slice(0, gap)), split = () => fields(line.slice(gap + 2));
+
+    if (ev === 'CHALLENGE_MODE_START') {
+      close(); const f = split(), t = at();
+      if (seasonAt(t)?.timers[f[1]]) { r = begin('mplus', t, { names, activity: f[1], instance: f[2], level: Number(f[4]) }); inside = true; }
+      return;
+    }
+    if (ev === 'CHALLENGE_MODE_END') {
+      if (r?.mode !== 'mplus') return;
+      const f = split(); if (Number(f[2])) r.end = { seconds: Number(f[4]) / 1000, score: round(Number(f[5]), 1), rating: Math.round(Number(f[6])) };
+      close(); return;
+    }
+    if (ev === 'ENCOUNTER_START') {
+      if (r?.mode === 'mplus') return;
+      r = null; const f = split(), t = at(), level = Number(f[3]);
+      if (RAID_DIFFICULTIES.has(level) && seasonAt(t)?.raidInstances.includes(Number(f[5]))) { r = begin('raid', t, { names, activity: f[2], instance: f[5], level }); inside = true; }
+      return;
+    }
+    if (!r) return;
+    if (ev === 'ENCOUNTER_END') {
+      const f = split(), success = f[5] === '1', fight = Math.round(Number(f[6]) / 1000);
+      if (r.mode === 'mplus') { if (success) r.bosses.push({ boss: f[2], killed_at: Math.round((at() - r.t0) / 1000), fight }); }
+      else { r.end = { seconds: fight, success }; close(); }
+      return;
+    }
+    if (ev === 'ZONE_CHANGE') { inside = split()[1] === r.instance; return; }
+    if (!inside) return;
+
+    if (ev === 'UNIT_DIED') {
+      const f = split(); if (!f[5].startsWith('Player-') || f.at(-1) !== '0') return;
+      const t = at();
+      if (Number(f[7]) & MINE) r.deaths.push({ t, cause: r.hits.filter((h) => t - h.t <= 6000).at(-1)?.what ?? 'Unknown', afterOther: r.others.some((o) => t - o >= 0 && t - o <= 15e3) });
+      else r.others.push(t);
+      return;
+    }
+    if (ev === 'COMBATANT_INFO') { const m = /^COMBATANT_INFO,(Player-[^,]+),(.*?),\[/.exec(line.slice(gap + 2)); if (m) r.specs.set(m[1], Number(m[2].split(',').at(-1))); return; }
+    if (ev.startsWith('SPELL_AURA_')) {
+      if (!line.includes('"Maelstrom Weapon"') || !line.includes(',0x511,')) return;
+      const f = split(), a = r.aura; if (!(Number(f[7]) & MINE)) return;
+      if (ev === 'SPELL_AURA_APPLIED') { a.stack = 1; a.paired = false; a.gained++; }
+      else if (ev === 'SPELL_AURA_APPLIED_DOSE') { a.stack = Number(f.at(-1)); a.paired = true; a.gained++; }
+      else if (ev === 'SPELL_AURA_REMOVED') { a.stack = 0; a.paired = false; }
+      else if (ev === 'SPELL_AURA_REMOVED_DOSE') { a.stack = Number(f.at(-1)); a.paired = false; }
+      else if (ev === 'SPELL_AURA_REFRESH') { if (a.paired) a.paired = false; else if (a.stack >= 10) a.wasted++; }
+      return;
+    }
+
+    const damage = DAMAGE.has(ev), heal = HEAL.has(ev);
+    if (damage) r.fighting.add(Math.floor(at() / 1000));
+    if (!damage && !heal && !ENERGIZE.has(ev) && ev !== 'SPELL_CAST_SUCCESS' && ev !== 'SPELL_CAST_START' && ev !== 'SPELL_INTERRUPT') return;
+    if (!line.includes(',0x511,') && !line.includes(',0x1111,') && !line.includes(',0x2111,')) return;
+    const f = split(), from = Number(f[3]), to = Number(f[7]), mine = from & MINE, me = mine && from & PLAYER;
+    if (damage) {
+      const swing = ev === 'SWING_DAMAGE', i = swing ? 28 : 31; if (f.length < i + 7) return;
+      const amount = (Number(f[i]) || 0) + (Number(f[i + 6]) || 0) - Math.max(0, Number(f[i + 2]) || 0);
+      if (mine && !(to & MINE)) { r.damage += amount; r.last = at(); }
+      if (to & MINE && to & PLAYER) { r.hits.push({ t: at(), what: swing ? 'Melee' : f[10] }); if (r.hits.length > 60) r.hits.shift(); }
+    } else if (heal) {
+      if (mine) { r.healing += Number(f[31]) || 0; r.overhealing += Number(f[33]) || 0; }
+    } else if (ENERGIZE.has(ev)) {
+      if (to & MINE && to & PLAYER) { add(r.gained, f.at(-2), Number(f.at(-4)) || 0); add(r.lost, f.at(-2), Number(f.at(-3)) || 0); }
+    } else if (ev === 'SPELL_INTERRUPT') { if (mine) r.kicks++; }
+    else if (me) {
+      if (ev === 'SPELL_CAST_SUCCESS') { add(r.who, f[1], 1); names.set(f[1], f[2].split('-')[0]); }
+      if (ev === 'SPELL_CAST_START') { r.presses.push(at()); return; }
+      if (NOT_PRESSED.has(f[10])) return;
+      const t = at(); r.presses.push(t); add(r.casts, f[10], 1);
+      if (!r.castTimes.has(f[10])) r.castTimes.set(f[10], []); r.castTimes.get(f[10]).push(t);
+    }
+  };
+
+  for await (const chunk of createReadStream(path, { encoding: 'utf8', highWaterMark: 1 << 22 })) {
+    const lines = (rest + chunk).split('\n'); rest = lines.pop();
+    for (const l of lines) onLine(l.endsWith('\r') ? l.slice(0, -1) : l);
+    while (done.length) yield done.shift();
+  }
+  if (rest) onLine(rest);
+  if (r?.mode === 'mplus') close();
+  yield* done;
+}

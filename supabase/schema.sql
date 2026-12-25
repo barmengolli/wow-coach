@@ -1,0 +1,55 @@
+-- Run this once in Supabase: SQL Editor > New query > paste > Run.
+-- It is safe to run again.
+
+create table if not exists public.runs (
+  id text primary key,
+  mode text not null check (mode in ('mplus', 'raid')),
+  season text not null,
+  started_at timestamptz not null,
+  character text not null,
+  spec_id integer not null,
+  activity text not null,          -- dungeon or raid boss
+  level integer not null,          -- key level, or raid difficulty (14 Normal, 15 Heroic, 16 Mythic, 17 Raid Finder)
+  result text not null check (result in ('Timed', 'Over time', 'Not finished', 'Kill', 'Wipe')),
+  seconds integer not null,
+  rating integer,
+  score real,
+  dps integer not null,
+  active real,
+  cd_used integer not null,
+  cd_possible integer not null,
+  cd_cut integer not null,
+  potions integer not null,
+  potions_possible integer not null,
+  resource_wasted real,
+  overheal real,
+  kicks integer not null,
+  deaths integer not null,
+  early_deaths integer not null,
+  group_deaths integer not null,
+  death_log jsonb not null default '[]',
+  cooldowns jsonb not null default '[]',
+  casts jsonb not null default '[]',
+  bosses jsonb not null default '[]',
+  uploaded_at timestamptz not null default now()
+);
+create index if not exists runs_season_mode_started on public.runs (season, mode, started_at desc);
+
+-- Numbers from similar players, filled by the Warcraft Logs step.
+create table if not exists public.benchmarks (
+  season text not null,
+  mode text not null check (mode in ('mplus', 'raid')),
+  activity text not null,
+  level integer not null,
+  spec_id integer not null,
+  players integer not null,
+  numbers jsonb not null,
+  updated_at timestamptz not null default now(),
+  primary key (season, mode, activity, level, spec_id)
+);
+
+-- Only the site's server can read or write. The public keys get nothing.
+alter table public.runs enable row level security;
+alter table public.benchmarks enable row level security;
+revoke all on public.runs, public.benchmarks from anon, authenticated;
+grant select, insert, update, delete on public.runs, public.benchmarks to service_role;

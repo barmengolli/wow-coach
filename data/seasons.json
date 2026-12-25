@@ -1,0 +1,18 @@
+[
+  {
+    "id": "midnight-2",
+    "name": "Midnight Season 2",
+    "start": "2026-08-18",
+    "timers": {
+      "Altar of Fangs": 30,
+      "Den of Nalorakk": 32,
+      "Kings' Rest": 33,
+      "Murder Row": 34,
+      "Ruby Life Pools": 28,
+      "Temple of Sethraliss": 32,
+      "The Blinding Vale": 30,
+      "Voidscar Arena": 30
+    },
+    "raidInstances": [3004, 3095, 2987]
+  }
+]

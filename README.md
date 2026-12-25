@@ -1,0 +1,54 @@
+# WoW Coach
+
+Reads your World of Warcraft combat logs, keeps a summary of every Mythic+ key and raid pull, and shows what to work on. One player, one password.
+
+## How it works
+
+1. `uploader/` runs on your PC. It reads new combat logs and sends a short summary of each run. The logs themselves never leave your PC, and no other player's name is sent.
+2. Supabase keeps the summaries in one table, `runs`.
+3. The site on Vercel shows them. Only the site's server can read the database.
+
+## Set it up
+
+**1. Database.** In Supabase, open SQL Editor, paste all of `supabase/schema.sql` and run it.
+
+**2. Site.** In Vercel, import this repo and add four environment variables before you deploy:
+
+| Name | Value |
+| --- | --- |
+| `SUPABASE_URL` | Your project's URL, like `https://abcd.supabase.co` |
+| `SUPABASE_SECRET_KEY` | A **secret** key from Project Settings, API Keys. It starts with `sb_secret_`. |
+| `APP_PASSWORD` | What you'll type to open the site. Make it long. |
+| `UPLOAD_TOKEN` | Any long random text. The uploader uses it. |
+
+**3. Your PC.** You need Node 22 or newer and Git.
+
+```powershell
+git clone https://github.com/barmengolli/wow-coach.git
+cd wow-coach
+node uploader/sync.mjs
+```
+
+The first run asks for your Logs folder, the site's address and the upload token, then sends the whole season. That takes a few minutes. After that, double-click `uploader\sync.cmd` when you finish playing.
+
+**Optional: every night.** This runs it at 11:45 PM if your PC is on. Run it once in PowerShell, from the `wow-coach` folder:
+
+```powershell
+$action = New-ScheduledTaskAction -Execute "$PWD\uploader\sync.cmd" -Argument "--quiet"
+$when = New-ScheduledTaskTrigger -Daily -At 11:45PM
+Register-ScheduledTask -TaskName "WoW Coach" -Action $action -Trigger $when
+```
+
+## When something changes
+
+- **New season:** add it to the end of `data/seasons.json` with its start date, dungeon timers and raid instance IDs.
+- **A patch changes a cooldown, or you play a new spec:** edit `data/specs.json`. Specs without cooldowns listed still get everything else.
+- **Either file changed:** pull the change on your PC and run `node uploader/sync.mjs --all` to read every log again.
+
+## Work on it
+
+```
+npm install
+npm run dev     # needs the four variables in .env.local
+npm test        # checks the log reader
+```

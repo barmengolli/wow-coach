@@ -1,0 +1,31 @@
+import { same } from '@/lib/auth';
+import { db, missingSettings } from '@/lib/db';
+
+const TEXT = ['id', 'mode', 'season', 'started_at', 'character', 'activity', 'result'] as const;
+const NUMBER = ['spec_id', 'level', 'seconds', 'dps', 'cd_used', 'cd_possible', 'cd_cut', 'potions', 'potions_possible', 'kicks', 'deaths', 'early_deaths', 'group_deaths'] as const;
+const MAYBE_NUMBER = ['rating', 'score', 'active', 'resource_wasted', 'overheal'] as const;
+const LIST = ['death_log', 'cooldowns', 'casts', 'bosses'] as const;
+
+// Copies known fields only, so a changed uploader can't write anything unexpected.
+function clean(input: unknown) {
+  if (!input || typeof input !== 'object') return null;
+  const row = input as Record<string, unknown>, out: Record<string, unknown> = { uploaded_at: new Date().toISOString() };
+  for (const k of TEXT) { if (typeof row[k] !== 'string' || !row[k] || row[k].length > 200) return null; out[k] = row[k]; }
+  for (const k of NUMBER) { if (!Number.isFinite(row[k])) return null; out[k] = row[k]; }
+  for (const k of MAYBE_NUMBER) { if (row[k] != null && !Number.isFinite(row[k])) return null; out[k] = row[k] ?? null; }
+  for (const k of LIST) { if (!Array.isArray(row[k]) || row[k].length > 200) return null; out[k] = row[k]; }
+  return out;
+}
+
+export async function POST(request: Request) {
+  const missing = missingSettings();
+  if (missing.length) return Response.json({ error: `WoW Coach is missing settings in Vercel: ${missing.join(', ')}.` }, { status: 503 });
+  if (!same(request.headers.get('authorization') ?? '', `Bearer ${process.env.UPLOAD_TOKEN}`)) return Response.json({ error: 'The upload token does not match UPLOAD_TOKEN in Vercel.' }, { status: 401 });
+  const body = await request.json().catch(() => null), input: unknown[] = Array.isArray(body?.runs) ? body.runs : [];
+  if (!input.length || input.length > 200) return Response.json({ error: 'Send between 1 and 200 runs at a time.' }, { status: 400 });
+  const rows = input.map(clean);
+  if (rows.some((r) => !r)) return Response.json({ error: 'Some runs are missing fields. Update the uploader and try again.' }, { status: 400 });
+  const { error } = await db().from('runs').upsert(rows as Record<string, unknown>[], { onConflict: 'id' });
+  if (error) return Response.json({ error: `The database refused the runs: ${error.message}` }, { status: 502 });
+  return Response.json({ saved: rows.length });
+}
