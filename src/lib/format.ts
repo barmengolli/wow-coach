@@ -9,5 +9,5 @@ export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s
 export const pct = (x: number | null) => (x == null ? '–' : `${Math.round(x)}%`);
 export const one = (x: number | null) => (x == null ? '–' : x.toFixed(1));
 export const two = (x: number | null) => (x == null ? '–' : x.toFixed(2));
-export const thousands = (x: number | null) => (x == null ? '–' : `${Math.round(x / 1000)}k`);
+export const thousands = (x: number | null) => (x == null ? '–' : x >= 1e6 ? `${(x / 1e6).toFixed(2)}M` : `${Math.round(x / 1000)}k`);
 export const whole = (x: number | null) => (x == null ? '–' : x.toLocaleString('en-US'));

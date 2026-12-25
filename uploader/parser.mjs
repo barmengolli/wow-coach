@@ -1,12 +1,12 @@
 // Reads one World of Warcraft combat log and yields a summary per Mythic+ key and per raid pull.
 // Only the log owner's numbers are kept. No other player's name leaves this file.
 import { createReadStream, readFileSync } from 'node:fs';
-import { add, coach, gearLevel, NOT_PRESSED, pressesOf, round, top } from './coach.mjs';
+import { add, coach, enemyTimeline, gearLevel, NOT_PRESSED, PETS, plainName, pressesOf, round, top } from './coach.mjs';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`../data/${name}.json`, import.meta.url), 'utf8'));
 export const SEASONS = load('seasons');
 export const SPECS = load('specs');
-export const VERSION = 3; // raise this when the summary changes, and the uploader reads every log again
+export const VERSION = 4; // raise this when the summary changes, and the uploader reads every log again
 
 // Buffs worth following: each spec's burst window and the buff that makes its self-heal strong.
 const WATCHED = new Set(Object.values(SPECS).flatMap((s) => [s.burst?.aura, s.selfHeal?.ready]).filter(Boolean));
@@ -52,7 +52,7 @@ function itemLevel(line) {
 const seasonAt = (ms) => SEASONS.filter((s) => Date.parse(s.start) - 864e5 <= ms).at(-1) ?? null;
 
 function begin(mode, t, info) {
-  return { mode, t0: t, last: t, ...info, end: null, damage: 0, healing: 0, overhealing: 0, kicks: 0, who: new Map(), specs: new Map(), itemLevels: new Map(), damageBy: new Map(), deaths: [], others: [], hits: [], fighting: new Set(), presses: [], casts: new Map(), castTimes: new Map(), gained: new Map(), lost: new Map(), aura: { stack: 0, paired: false, gained: 0, wasted: 0, before: 0, droppedAt: 0 }, log: [], buffs: new Map(), bosses: [] };
+  return { mode, t0: t, last: t, ...info, end: null, damage: 0, healing: 0, overhealing: 0, kicks: 0, who: new Map(), specs: new Map(), itemLevels: new Map(), damageBy: new Map(), timeline: enemyTimeline(), deaths: [], others: [], hits: [], fighting: new Set(), presses: [], casts: new Map(), castTimes: new Map(), gained: new Map(), lost: new Map(), aura: { stack: 0, paired: false, gained: 0, wasted: 0, before: 0, droppedAt: 0 }, log: [], buffs: new Map(), bosses: [] };
 }
 
 function finish(r, season) {
@@ -113,7 +113,8 @@ function finish(r, season) {
     kicks: r.kicks, deaths: r.deaths.length, early_deaths: r.deaths.filter((d) => d.t - r.t0 <= 90e3).length, group_deaths: r.others.length,
     death_log: r.deaths.map((d) => ({ second: Math.round((d.t - r.t0) / 1000), cause: d.cause, after_other: d.afterOther, ...deathDetail(d, r, spec) })),
     cooldowns, casts: top(r.casts, 20).filter(([, n]) => n > 1).map(([ability, n]) => ({ ability, casts: n, per_minute: round(n / Math.max(combat / 60, 0.1), 2) })), bosses: r.bosses, coach: { ...coach({ log: r.log, buffs: r.buffs, end: r.last / 1000, casts: r.casts }, spec), item_level: r.itemLevels.get(guid) ?? null },
-    damage: top(r.damageBy, 30).map(([what, amount]) => ({ what, amount: Math.round(amount) })),
+    damage: [...r.damageBy].map(([what, d]) => ({ what, ids: [...d.ids], amount: Math.round(d.amount) })).sort((a, b) => b.amount - a.amount).slice(0, 30),
+    timeline: r.timeline.done(seconds, spec.burst ? pressesOf((r.castTimes.get(spec.burst.aura) ?? []).map((t) => (t - r.t0) / 1000)) : []),
   };
 }
 
@@ -138,6 +139,7 @@ export async function* readLog(path) {
   const names = new Map(), done = [];
   const close = () => { const season = r && seasonAt(r.t0); if (season) { const s = finish(r, season); if (s) done.push(s); } r = null; };
 
+  const hit = (what, id, amount) => { const d = r.damageBy.get(what) ?? { ids: new Set(), amount: 0 }; d.amount += amount; if (what !== PETS) d.ids.add(id); r.damageBy.set(what, d); };
   // Health is logged after the hit, so adding the hit back gives health before it.
   const hurt = (f, i, amount, what, t) => {
     const known = f[i] === f[5], left = Number(f[i + 2]), max = Number(f[i + 3]);
@@ -215,7 +217,7 @@ export async function* readLog(path) {
     if (damage) {
       const swing = ev === 'SWING_DAMAGE', i = swing ? 28 : 31; if (f.length < i + 7) return;
       const amount = (Number(f[i]) || 0) + (Number(f[i + 6]) || 0) - Math.max(0, Number(f[i + 2]) || 0);
-      if (mine && !(to & MINE)) { r.damage += amount; add(r.damageBy, swing ? 'Melee' : f[10], amount); r.last = at(); }
+      if (mine && !(to & MINE)) { r.damage += amount; r.last = at(); r.timeline.add((r.last - r.t0) / 1000, f[5], amount); hit(from & PLAYER ? (swing ? 'Melee' : plainName(f[10])) : PETS, swing ? 1 : Number(f[9]), amount); }
       if (!swing && to & MINE && to & PLAYER) hurt(f, 12, amount, f[10], at());
     } else if (heal) {
       if (mine) { r.healing += Number(f[31]) || 0; r.overhealing += Number(f[33]) || 0; }

@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { AutoForm } from '@/components/auto-form';
 import { Empty, Shell } from '@/components/shell';
-import { Group, Race, type Row } from '@/components/side';
+import { Group, type Row } from '@/components/side';
+import { Race } from '@/components/timeline';
 import { Result, ToonMark } from '@/components/ui';
 import { requireLogin } from '@/lib/auth';
 import { getRuns, listRuns } from '@/lib/db';
@@ -112,7 +113,7 @@ function SideBySide({ a, b, unused }: { a: RunDetail; b: RunDetail; unused: Set<
       <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-6">
         <Side slot="A" run={a} /><span className="text-dim">vs</span><Side slot="B" run={b} right />
       </div>
-      {!raid && a.bosses.length + b.bosses.length > 0 && a.activity === b.activity && <Race a={a} b={b} />}
+      {!raid && a.bosses.length + b.bosses.length > 0 && a.activity === b.activity && <div className="mt-8"><Race key={`${a.id}${b.id}`} a={lane(a)} b={lane(b)} burst={burst?.aura} /></div>}
       <div className="mt-8 grid gap-x-12 gap-y-9 *:min-w-0 lg:grid-cols-2">
         <div className="space-y-9"><Group title="Result" rows={result} /><Group title="How you played" rows={play} note={same ? undefined : 'These are different specs, so the better side isn\u2019t marked here.'} /></div>
         <div className="space-y-9">
@@ -123,6 +124,9 @@ function SideBySide({ a, b, unused }: { a: RunDetail; b: RunDetail; unused: Set<
     </section>
   );
 }
+
+// Only what the chart needs goes to the browser.
+const lane = ({ seconds, bosses, timeline }: RunDetail) => ({ seconds, bosses, timeline });
 
 // How the death went, and what could have answered it.
 function How({ d, unused, heal }: { d: Death; unused: Set<string>; heal?: string }) {

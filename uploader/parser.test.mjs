@@ -66,3 +66,10 @@ test('item level skips the shirt and tabard and counts a two-hander twice', () =
   const gear = Array(18).fill(300); gear[3] = 1; gear[17] = 1;
   assert.equal(gearLevel(gear), 300); gear[16] = 0; gear[15] = 316; assert.equal(gearLevel(gear), 302); assert.equal(gearLevel([1, 2]), null);
 });
+
+test('the timeline counts different enemies every 5 seconds', async () => {
+  const other = hit(6, 500).replace('Creature-0-1', 'Creature-0-2');
+  const [r] = await key([hit(1), hit(2), hit(6), other, cast(7, 'Ascendance')]);
+  assert.deepEqual(r.timeline.enemies.slice(0, 3), [1, 2, 0]); assert.deepEqual(r.timeline.damage.slice(0, 2), [2, 2]); assert.deepEqual(r.timeline.marks, [7]); assert.equal(r.timeline.enemies.length, 300);
+  assert.deepEqual(r.damage, [{ what: 'Zap', ids: [1], amount: 3500 }]);
+});

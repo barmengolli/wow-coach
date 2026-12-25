@@ -1,5 +1,5 @@
 import 'server-only';
-import { add, coach, gearLevel, NOT_PRESSED, pressesOf } from '@uploader/coach.mjs';
+import { add, coach, enemyTimeline, gearLevel, NOT_PRESSED, PETS, plainName, pressesOf } from '@uploader/coach.mjs';
 import { season, specOf } from './game';
 import { getRival, saveRival } from './db';
 import type { Rival, RunDetail } from './types';
@@ -12,7 +12,7 @@ const keyOf = (p: { report: string; fight: number }) => `${p.report}:${p.fight}`
 
 // Finds someone of your spec who timed the same key in about the same time, with about the same gear, and did more damage.
 export async function findRival(run: RunDetail) {
-  const before = await getRival(run.id), seen = before?.seen ?? [], notes: Record<string, unknown> = {};
+  const before = await getRival(run.id), old = before?.rival && !before.rival.timeline ? keyOf(before.rival) : '', seen = (before?.seen ?? []).filter((k) => k !== old), notes: Record<string, unknown> = {};
   try {
     const found = await candidates(run, notes), fresh = found.filter((p) => !seen.includes(keyOf(p))), tried: string[] = [];
     if (!found.length) throw new Error(`No one on Warcraft Logs timed ${run.activity} +${run.level} in a similar time, with similar gear and more damage than you. Try another key.`);
@@ -92,9 +92,9 @@ async function read(p: Pick, run: RunDetail): Promise<Rival> {
     }
     return out;
   };
-  const [tables, casts, buffs] = await Promise.all([
+  const [tables, casts, buffs, hits] = await Promise.all([
     wcl('query($c:String!,$f:Int!,$s:Int!){ reportData { report(code:$c) { damage: table(dataType:DamageDone, fightIDs:[$f], sourceID:$s) deaths: table(dataType:Deaths, fightIDs:[$f], sourceID:$s) } } }', scope),
-    events('Casts'), watched ? events('Buffs', `ability.name in (${watched})`) : [],
+    events('Casts'), watched ? events('Buffs', `ability.name in (${watched})`) : [], events('DamageDone'),
   ]);
 
   // Replay buffs and casts together, so each cast knows how many stacks it went out with.
@@ -115,14 +115,23 @@ async function read(p: Pick, run: RunDetail): Promise<Rival> {
     else if (e.type === 'refreshbuff') { if (paired) paired = false; else if (stack >= 10) wasted++; }
   }
 
-  const damage = new Map<string, number>();
-  for (const e of tables.reportData.report.damage.data.entries ?? []) add(damage, e.name, e.total);
-  const seconds = (fight.keystoneTime || fight.endTime - fight.startTime) / 1000, total = [...damage.values()].reduce((a, b) => a + b, 0);
+  // Warcraft Logs groups and renames abilities in its tables, so match by spell ID and use the name from your own log.
+  const yours = new Map((run.damage ?? []).flatMap((d) => (d.ids ?? []).map((id) => [id, d.what] as const))), damage = new Map<string, number>(), line = enemyTimeline(); let own = 0;
+  for (const e of hits) {
+    if (e.type !== 'damage' || e.sourceID !== who.id || e.targetIsFriendly) continue;
+    const amount = (e.amount ?? 0) + (e.absorbed ?? 0); own += amount;
+    line.add((e.timestamp - fight.startTime) / 1000, `${e.targetID}.${e.targetInstance ?? 0}`, amount);
+    add(damage, yours.get(e.abilityGameID) ?? plainName(names.get(e.abilityGameID) ?? 'Other'), amount);
+  }
+  const seconds = (fight.keystoneTime || fight.endTime - fight.startTime) / 1000, total = Math.max(own, (tables.reportData.report.damage.data.entries ?? []).reduce((n: number, e: any) => n + e.total, 0));
+  if (total - own > total * 0.002) add(damage, PETS, total - own);
+  const marks = spec.burst ? pressesOf(log.filter((x) => x.what === spec.burst!.aura).map((x) => x.t - fight.startTime / 1000)) : [];
   return {
     report: p.report, fight: p.fight, level: fight.keystoneLevel, seconds: Math.round(seconds), dps: Math.round(total / seconds), started_at: new Date(report.startTime + fight.startTime).toISOString(),
     deaths: tables.reportData.report.deaths?.data?.entries?.length ?? 0, resource_wasted: gained + wasted ? Math.round((1000 * wasted) / (gained + wasted)) / 10 : null,
     coach: { ...coach({ log, buffs: windows, end: fight.endTime / 1000, casts: count }, spec), item_level: p.itemLevel },
     damage: [...damage].map(([what, amount]) => ({ what, amount })).sort((a, b) => b.amount - a.amount).slice(0, 30),
+    timeline: line.done(seconds, marks),
     casts: [...count].map(([ability, n]) => ({ ability, casts: n })).sort((a, b) => b.casts - a.casts).slice(0, 30),
     cooldowns: Object.keys(spec.cooldowns).map((ability) => ({ ability, used: pressesOf(log.filter((x) => x.what === ability).map((x) => x.t)).length })),
     bosses: (fight.dungeonPulls ?? []).filter((x: any) => x.encounterID > 0 && x.kill).map((x: any) => ({ boss: x.name, killed_at: Math.round((x.endTime - fight.startTime) / 1000) })),

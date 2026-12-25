@@ -8,6 +8,8 @@ Personal app for one player. Keep it small: Benjamin wants to spend his time rea
 - `data/*.json` is shared by the uploader and the site. Seasons, timers, cooldowns and resources live there, never in code.
 - One table, `runs`, for Mythic+ and raid. `mode` tells them apart. `rivals` holds the player each key is compared with. `benchmarks` is unused and can go.
 - Rival page: one player of the same spec who timed the same key in a similar time (within 12%), with similar item level (within 8) and more damage. `src/lib/rival.ts` finds and reads them. `uploader/coach.mjs` does the counting for both sides, so never count a rival another way. Warcraft Logs can't be reached from a Claude session: after a search, read `rivals.notes` to see how it went.
+- Pull size: `timeline` holds enemies hit and damage every 5 seconds. `pullSize()` in `src/lib/lessons.ts` splits a DPS gap into pull size and play. It is an estimate, tested with a rival who only hit harder (about 97% play) and one who only had bigger pulls (about 80% pulls). DPS goes up about ninefold from 1 enemy to 11, so never judge damage without it.
+- Warcraft Logs tables group and rename abilities. Match by spell ID, not by name.
 - Pages are server components. State lives in the URL.
 - Every page calls `requireLogin()`. The database is reached only from the server, with the secret key.
 - Never store or send another player's name.

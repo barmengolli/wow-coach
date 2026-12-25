@@ -16,7 +16,8 @@ function clean(input: unknown) {
   for (const k of LIST) { if (!Array.isArray(row[k]) || row[k].length > 200) return null; out[k] = row[k]; }
   if (row.coach != null && (typeof row.coach !== 'object' || JSON.stringify(row.coach).length > 5000)) return null;
   if (row.damage != null && (!Array.isArray(row.damage) || row.damage.length > 40)) return null;
-  out.coach = row.coach ?? null; out.damage = row.damage ?? null;
+  if (row.timeline != null && (typeof row.timeline !== 'object' || JSON.stringify(row.timeline).length > 20000)) return null;
+  out.timeline = row.timeline ?? null; out.coach = row.coach ?? null; out.damage = row.damage ?? null;
   return out;
 }
 

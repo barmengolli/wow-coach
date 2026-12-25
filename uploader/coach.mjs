@@ -50,3 +50,20 @@ export function gearLevel(levels) {
   const worn = levels.slice(0, 17).filter((_, i) => i !== 3), all = worn.reduce((a, b) => a + b, 0) + (levels[16] ? 0 : levels[15]);
   return all ? round(all / 16, 1) : null;
 }
+
+// "Crash Lightning (Unleashed)" and "Crash Lightning" are one ability to a player.
+export const plainName = (name) => name.replace(/ \([^)]*\)$/, '');
+export const PETS = 'Pets and guardians';
+
+// How many different enemies you were hitting, and how hard, in every 5 seconds of a run.
+export const STEP = 5;
+export function enemyTimeline() {
+  const slots = [];
+  return {
+    add(second, target, amount) { const i = Math.floor(second / STEP); if (i < 0 || i > 2000) return; const s = (slots[i] ??= { who: new Set(), damage: 0 }); s.who.add(target); s.damage += amount; },
+    done(seconds, marks) {
+      const n = Math.ceil(seconds / STEP), at = (i) => slots[i];
+      return { enemies: Array.from({ length: n }, (_, i) => at(i)?.who.size ?? 0), damage: Array.from({ length: n }, (_, i) => Math.round((at(i)?.damage ?? 0) / 1000)), marks: marks.map((m) => Math.round(m)) };
+    },
+  };
+}

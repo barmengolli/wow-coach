@@ -26,12 +26,16 @@ export type Run = {
   cooldowns: { ability: string; used: number; possible: number }[];
   coach: Coach | null;
 };
+export type Damage = { what: string; amount: number; ids?: number[] };
+// One number per 5 seconds: enemies hit, and damage in thousands. Marks are when the burst cooldown was pressed.
+export type Timeline = { enemies: number[]; damage: number[]; marks: number[] };
 export type RunDetail = Run & {
   casts: { ability: string; casts: number; per_minute: number }[];
   bosses: { boss: string; killed_at: number; fight?: number }[];
-  damage: { what: string; amount: number }[] | null;
+  damage: Damage[] | null;
+  timeline: Timeline | null;
 };
 // A better run of the same key by someone else. Never holds their name.
 export type Rival = Pick<RunDetail, 'level' | 'seconds' | 'dps' | 'deaths' | 'resource_wasted' | 'bosses' | 'started_at'> & {
-  report: string; fight: number; coach: Coach; damage: { what: string; amount: number }[]; casts: { ability: string; casts: number }[]; cooldowns: { ability: string; used: number }[];
+  report: string; fight: number; coach: Coach; damage: Damage[]; timeline?: Timeline; casts: { ability: string; casts: number }[]; cooldowns: { ability: string; used: number }[];
 };

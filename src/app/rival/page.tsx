@@ -1,12 +1,13 @@
 import { AutoForm } from '@/components/auto-form';
 import { Empty, Shell } from '@/components/shell';
-import { Group, Race, type Row } from '@/components/side';
+import { Group, type Row } from '@/components/side';
+import { Race } from '@/components/timeline';
 import { ToonMark } from '@/components/ui';
 import { requireLogin } from '@/lib/auth';
 import { getRival, getRuns, listRuns } from '@/lib/db';
 import { clock, dayOf, one, pct, thousands } from '@/lib/format';
 import { specName, specOf } from '@/lib/game';
-import { lessons } from '@/lib/lessons';
+import { lessons, pullSize, type Pulls } from '@/lib/lessons';
 import { toonKey, toons } from '@/lib/stats';
 import type { Rival, RunDetail } from '@/lib/types';
 import { wclReady } from '@/lib/wcl';
@@ -34,10 +35,10 @@ export default async function RivalPage({ searchParams }: { searchParams: Params
           <AutoForm className="min-w-0 max-sm:w-full"><label className="flex flex-col gap-1.5 text-[0.8125rem] text-dim">Your key
             <input type="hidden" name="toon" value={toon.key} />
             <select key={run.id} name="run" defaultValue={run.id} className="field text-base">{timed.map((r) => <option key={r.id} value={r.id}>{r.activity} +{r.level}, {dayOf(r.started_at)}, {clock(r.seconds)}</option>)}</select></label></AutoForm>
-          {wclReady() && run.damage && <form action={search}><input type="hidden" name="run" value={run.id} /><Search label={saved?.rival ? 'Find someone else' : 'Find a rival'} /></form>}
+          {wclReady() && run.timeline && <form action={search}><input type="hidden" name="run" value={run.id} /><Search label={!saved?.rival ? 'Find a rival' : saved.rival.timeline ? 'Find someone else' : 'Update this comparison'} /></form>}
         </div>
         {!wclReady() ? <section className="panel max-w-xl"><h2>Connect Warcraft Logs</h2><p className="mt-2 text-dim">Add <code className="text-ink">WCL_CLIENT_ID</code> and <code className="text-ink">WCL_CLIENT_SECRET</code> in Vercel under Settings, Environment Variables, then redeploy.</p></section>
-          : !run.damage ? <section className="panel max-w-xl"><h2>Send your logs again</h2><p className="mt-2 text-dim">This key was sent before WoW Coach saved damage by ability. Double-click <code className="text-ink">uploader\sync.cmd</code> on your PC.</p></section>
+          : !run.timeline ? <section className="panel max-w-xl"><h2>Send your logs again</h2><p className="mt-2 text-dim">This key was sent before WoW Coach counted enemies. Double-click <code className="text-ink">uploader\sync.cmd</code> on your PC.</p></section>
           : <>
             {problem && <p role="status" className="mb-5 max-w-2xl border-l-2 border-late pl-4">{problem}</p>}
             {saved?.rival && <Versus run={run} rival={saved.rival} />}
@@ -49,6 +50,7 @@ export default async function RivalPage({ searchParams }: { searchParams: Params
 
 function Versus({ run, rival }: { run: RunDetail; rival: Rival }) {
   const spec = specOf(run.spec_id), all = lessons(run, rival), better = all.filter((l) => l.gap > run.dps * 0.005).slice(0, 5), yours = all.filter((l) => l.gap < -run.dps * 0.005).reverse().slice(0, 3);
+  const pulls = run.timeline && rival.timeline ? pullSize({ dps: run.dps, timeline: run.timeline }, { dps: rival.dps, timeline: rival.timeline }) : null;
   const ahead = rival.dps - run.dps, perMinute = (r: RunDetail | Rival, n: string) => (60 * (r.casts.find((c) => c.ability === n)?.casts ?? 0)) / r.seconds;
   const row = (label: string, x: number | null | undefined, y: number | null | undefined, show: (v: number | null) => string, dir: -1 | 0 | 1 = 0): Row => {
     const a = x ?? null, b = y ?? null; return { label, a: show(a), b: show(b), x: a, y: b, better: dir && a != null && b != null && show(a) !== show(b) ? (a > b === dir > 0 ? 'a' : 'b') : undefined };
@@ -56,6 +58,7 @@ function Versus({ run, rival }: { run: RunDetail; rival: Rival }) {
   const count = (x: number | null) => (x == null ? '–' : String(x)), strikes = (r: RunDetail | Rival) => (r.coach?.burst?.full ? r.coach.burst.strikes / r.coach.burst.full : null), full = (r: RunDetail | Rival) => (r.coach?.spend?.casts ? (100 * r.coach.spend.full) / r.coach.spend.casts : null);
   const play = [
     ...rival.cooldowns.map((c) => row(`${c.ability} used`, run.cooldowns.find((x) => x.ability === c.ability)?.used, c.used, count, 1)),
+    ...(pulls?.burst && spec.burst ? [row(`Enemies per ${spec.burst.aura}`, pulls.burst[0], pulls.burst[1], one, 1)] : []),
     ...(spec.burst ? [row(`Strikes per ${spec.burst.aura}`, strikes(run), strikes(rival), one, 1)] : []),
     ...(spec.spend ? [row(`Spenders at ${spec.spend.full} stacks`, full(run), full(rival), pct, 1)] : []),
     ...(spec.resource?.aura ? [row(`${spec.resource.name} wasted`, run.resource_wasted, rival.resource_wasted, pct, -1)] : []),
@@ -81,22 +84,26 @@ function Versus({ run, rival }: { run: RunDetail; rival: Rival }) {
       <div className="grid gap-5 *:min-w-0 xl:grid-cols-[minmax(0,1fr)_21rem]">
         <section className="panel bg-linear-to-b from-[#0f3049] to-panel">
           <h2>What they did better</h2>
-          <p className="mt-0.5 text-dim">They were {thousands(ahead)} ahead, or {Math.round((100 * ahead) / run.dps)}%. The biggest pieces:</p>
-          <ol className="mt-5 space-y-5">{better.map((l) => <Piece key={l.what} what={l.what} gap={l.gap} why={l.why} tone="bg-azure" top={better[0].gap} />)}</ol>
+          <p className="mt-0.5 text-dim">They were {thousands(ahead)} ahead, or {Math.round((100 * ahead) / run.dps)}%.</p>
+          {pulls && <Split pulls={pulls} />}
+          <h3 className="mt-6 font-semibold">Abilities behind the gap</h3>
+          <ol className="mt-4 space-y-5">{better.map((l) => <Piece key={l.what} what={l.what} gap={l.gap} why={l.why} tone="bg-azure" top={better[0].gap} />)}</ol>
         </section>
         <section className="panel xl:self-start">
           <h2>What you did better</h2>
           {yours.length ? <ol className="mt-4 space-y-5">{yours.map((l) => <Piece key={l.what} what={l.what} gap={-l.gap} why={l.why} tone="bg-teal" top={better[0]?.gap ?? -yours[0].gap} />)}</ol> : <p className="mt-2 text-dim">Nothing by a clear margin this time.</p>}
-          <p className="mt-6 text-[0.8125rem] text-dim">Damage in a key also depends on the group. If yours hit harder or pulled smaller, there was less left for you, so look first at what you press.</p>
+          <p className="mt-6 text-[0.8125rem] text-dim">Damage in a key also depends on the group. If yours hit harder, there was less left for you.</p>
         </section>
       </div>
 
+      {(pulls || rival.bosses.length > 0) && <section className="panel"><Race key={run.id + rival.report} a={{ seconds: run.seconds, bosses: run.bosses, timeline: run.timeline }} b={{ seconds: rival.seconds, bosses: rival.bosses, timeline: rival.timeline }} names={['You', 'Rival']} burst={spec.burst?.aura} /></section>}
+
       <section className="panel">
-        <div className="grid gap-x-12 gap-y-9 *:min-w-0 lg:grid-cols-2">
-          <div className="space-y-9"><Group title="How you both played" rows={play} /><Group title="Damage per second by ability" rows={byDamage.map((l) => row(l.what, l.mine, l.theirs, thousands, 1))} shared /></div>
+        <div className="grid gap-x-12 gap-y-9 *:min-w-0 md:grid-cols-2 xl:grid-cols-3 xl:gap-x-10">
+          <div className="space-y-9"><Group title="How you both played" rows={play} />{pulls && <Group title="DPS by pull size" note="Same number of enemies, so this is down to play." rows={pulls.sizes.map((s) => row(s.label, s.mine, s.theirs, thousands, 1))} />}</div>
           <Group title="Casts per minute" rows={names.map((n) => row(n, perMinute(run, n), perMinute(rival, n), one))} shared />
+          <Group title="Damage per second by ability" rows={byDamage.map((l) => row(l.what, l.mine, l.theirs, thousands, 1))} shared />
         </div>
-        {rival.bosses.length > 0 && run.bosses.length > 0 && <Race a={run} b={rival} names={['You', 'Rival']} />}
       </section>
     </div>
   );
@@ -118,5 +125,19 @@ function Piece({ what, gap, why, tone, top }: { what: string; gap: number; why: 
       <span aria-hidden="true" className="mt-1.5 block h-1.5 rounded-full bg-raised"><i className={`block h-full rounded-full ${tone}`} style={{ width: `${Math.min(100, Math.max(3, (100 * gap) / top))}%` }} /></span>
       <p className="mt-1.5 text-dim">{why}</p>
     </li>
+  );
+}
+
+// The gap in two parts, so you know whether to change the route or the buttons.
+function Split({ pulls: { fromPulls, fromPlay, average: [mine, theirs] } }: { pulls: Pulls }) {
+  const total = Math.max(0, fromPulls) + Math.max(0, fromPlay) || 1, signed = (x: number) => `${x < 0 ? '\u2212' : '+'}${thousands(Math.abs(x))}`;
+  return (
+    <div className="mt-5">
+      <div aria-hidden="true" className="flex h-2.5 gap-0.5 overflow-hidden rounded-full"><span className="bg-dim/60" style={{ width: `${(100 * Math.max(0, fromPulls)) / total}%` }} /><span className="bg-azure" style={{ width: `${(100 * Math.max(0, fromPlay)) / total}%` }} /></div>
+      <dl className="mt-3 grid gap-x-8 gap-y-3 sm:grid-cols-2">
+        <div><dt className="flex items-center gap-2.5"><i className="size-2.5 rounded-xs bg-dim/60" /><span className="flex-1 font-medium">Pull size</span><span className="font-semibold">{signed(fromPulls)}</span></dt><dd className="mt-1 text-dim">They hit {one(theirs)} enemies at a time to your {one(mine)}.</dd></div>
+        <div><dt className="flex items-center gap-2.5"><i className="size-2.5 rounded-xs bg-azure" /><span className="flex-1 font-medium">How they played</span><span className="font-semibold">{signed(fromPlay)}</span></dt><dd className="mt-1 text-dim">{fromPlay > 0 ? 'More damage on groups of the same size.' : 'On groups of the same size, you did as much or more.'}</dd></div>
+      </dl>
+    </div>
   );
 }
