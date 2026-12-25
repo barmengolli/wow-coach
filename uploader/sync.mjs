@@ -12,18 +12,44 @@ const DEFAULT_LOGS = 'C:\\Program Files (x86)\\World of Warcraft\\_retail_\\Logs
 const dry = process.argv.includes('--dry'), all = process.argv.includes('--all');
 const readJson = (f, fallback) => (existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : fallback);
 
+// Tries the address and token with nothing to save, so a typo shows up before any log is read.
+// Returns what is wrong, or nothing. `ask` means new answers would fix it.
+async function problem({ url, token }) {
+  if (!url) return { ask: true, text: 'The WoW Coach address is missing.' };
+  if (!token) return { ask: true, text: 'The upload token is missing.' };
+  let res;
+  try { res = await fetch(`${url}/api/ingest`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: '{"runs":[]}' }); }
+  catch { return { ask: true, text: `Couldn't reach ${url}. Check the address and your internet connection.` }; }
+  const error = (await res.json().catch(() => null))?.error;
+  if (!error) return { ask: true, text: `${url} answered, but it isn't WoW Coach. Copy the address you use to open the site.` };
+  if (res.status !== 400) return { ask: res.status === 401, text: error }; // 400 is "you sent no runs", which is right
+}
+
+const tidy = (text) => { try { return new URL(/^https?:/i.test(text) ? text : `https://${text}`).origin; } catch { return ''; } };
+
 async function settings() {
   const saved = readJson(CONFIG, null);
-  if (saved) return saved;
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  console.log('First run. Your answers are saved in uploader/config.json on this PC only.\n');
-  const logs = (await rl.question(`Logs folder [${DEFAULT_LOGS}]: `)).trim() || DEFAULT_LOGS;
-  if (dry) { rl.close(); return { logs }; }
-  const url = (await rl.question('WoW Coach address, such as https://wow-coach.vercel.app: ')).trim().replace(/\/+$/, '');
-  const token = (await rl.question('Upload token (the UPLOAD_TOKEN you set in Vercel): ')).trim();
+  if (dry) return saved ?? { logs: DEFAULT_LOGS };
+  let wrong = saved ? await problem(saved) : { ask: true };
+  if (!wrong) return saved;
+  if (wrong.text) console.error(wrong.text);
+  if (!wrong.ask || !process.stdin.isTTY || process.argv.includes('--quiet')) process.exit(1);
+
+  console.log('\nYour answers are saved in uploader/config.json on this PC only.\n');
+  const rl = createInterface({ input: process.stdin, output: process.stdout }), old = saved ?? {}, config = {};
+  const ask = async (label, fallback) => (await rl.question(`${label}${fallback ? ` [${fallback}]` : ''}: `)).trim() || fallback || '';
+  do config.logs = await ask('Logs folder', old.logs || DEFAULT_LOGS); while (!existsSync(config.logs) && (console.error(`Can't find ${config.logs}.`), true));
+  while (true) {
+    config.url = tidy(await ask('WoW Coach address, such as https://wow-coach.vercel.app', config.url || old.url));
+    config.token = config.url ? await ask('Upload token (the UPLOAD_TOKEN you set in Vercel)') : '';
+    wrong = await problem(config);
+    if (!wrong) break;
+    console.error(`\n${wrong.text}\n`);
+    if (!wrong.ask) process.exit(1);
+  }
   rl.close();
-  const config = { logs, url, token };
   writeFileSync(CONFIG, JSON.stringify(config, null, 2));
+  console.log('\nConnected.');
   return config;
 }
 
@@ -47,7 +73,7 @@ async function send(config, runs) {
     const res = await fetch(`${config.url}/api/ingest`, { method: 'POST', headers: { Authorization: `Bearer ${config.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ runs: runs.slice(i, i + 100) }) });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      throw new Error(body.error ?? `WoW Coach answered with code ${res.status}.`);
+      throw Object.assign(new Error(body.error ?? `WoW Coach answered with code ${res.status}.`), { status: res.status });
     }
   }
 }
@@ -67,7 +93,7 @@ for (const [n, [key, file]] of todo.entries()) {
     sent += runs.length; console.log(`${n + 1}/${todo.length}  ${path.basename(file.full)}  ${runs.length} runs`);
   } catch (e) {
     failed++; console.error(`${n + 1}/${todo.length}  ${path.basename(file.full)}  failed: ${e.message}`);
-    if (/token|fetch failed|code 5/.test(e.message)) { console.error('Stopping. Nothing is lost: run it again once this is fixed.'); break; }
+    if (e.message === 'fetch failed' || (e.status && e.status !== 400)) { console.error('Stopping. Nothing is lost: run it again once this is fixed.'); break; }
   }
 }
 console.log(`${dry ? 'Would send' : 'Sent'} ${sent} runs.${failed ? ` ${failed} logs failed and will be tried again next time.` : ''}`);
