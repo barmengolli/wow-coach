@@ -1,12 +1,13 @@
 import Link from 'next/link';
 import { whole } from '@/lib/format';
-import { season, specName } from '@/lib/game';
+import { season, specOf } from '@/lib/game';
 import type { Toon } from '@/lib/stats';
 import type { Mode } from '@/lib/types';
 import { Icon, Logo, ToonMark } from './ui';
 
 type Props = { mode: Mode; page: 'overview' | 'compare' | 'rival'; toons: Toon[]; current?: string; children: React.ReactNode };
 const PAGES = [['overview', '/', 'Overview'], ['compare', '/compare', 'Compare'], ['rival', '/rival', 'Rival']] as const;
+const ROLES = [['Healer', 'Healers'], ['Tank', 'Tanks'], ['DPS', 'DPS']] as const;
 
 export function Shell({ mode, page, toons, current, children }: Props) {
   const here = page === 'overview' ? '/' : `/${page}`, keep = current ? `&toon=${encodeURIComponent(current)}` : '';
@@ -33,14 +34,18 @@ export function Shell({ mode, page, toons, current, children }: Props) {
 
         {toons.length > 0 && (
           <nav aria-label="Characters" className="flex gap-2 overflow-x-auto px-4 pb-4 lg:mt-2 lg:min-h-0 lg:flex-1 lg:flex-col lg:gap-0.5 lg:overflow-y-auto lg:px-3">
-            <p className="px-3 pb-2 text-[0.8125rem] text-dim max-lg:hidden">Characters</p>
-            {toons.map((t) => (
-              <Link key={t.key} href={`${here}?mode=${mode}&toon=${encodeURIComponent(t.key)}`} aria-current={t.key === current ? 'true' : undefined} className={`flex shrink-0 items-center gap-3 rounded-lg px-3 py-2 transition-colors ${t.key === current ? 'bg-raised' : 'hover:bg-raised/50'}`}>
-                <ToonMark specId={t.specId} />
-                <span className="min-w-0 flex-1 leading-snug"><span className="block font-medium">{t.character}</span><span className="block truncate text-[0.8125rem] text-dim">{specName(t.specId)}</span></span>
-                {mode === 'mplus' && t.rating && <span className="text-[0.8125rem] text-dim max-lg:hidden">{whole(t.rating)}</span>}
-              </Link>
-            ))}
+            {ROLES.map(([role, title]) => { const group = toons.filter((t) => specOf(t.specId).role === role); return group.length > 0 && (
+              <section key={role} aria-label={title} className={`flex shrink-0 items-center gap-2 lg:mb-3 lg:block ${group.some((t) => t.key === current) ? 'max-lg:-order-1' : ''}`}>
+                <p className="text-[0.8125rem] text-dim max-lg:-order-2 lg:px-3 lg:pb-1">{title}</p>
+                {group.map((t) => (
+                  <Link key={t.key} href={`${here}?mode=${mode}&toon=${encodeURIComponent(t.key)}`} aria-current={t.key === current ? 'true' : undefined} className={`relative flex shrink-0 items-center gap-3 rounded-lg px-3 py-1.5 transition-colors ${t.key === current ? 'bg-raised max-lg:-order-1' : 'hover:bg-raised/50'}`}>
+                    <ToonMark specId={t.specId} size="size-8" />
+                    <span className="min-w-0 flex-1 leading-snug"><span className="block font-medium">{t.character}</span><span className="block truncate text-[0.8125rem] text-dim">{specOf(t.specId).name}<span className="sr-only"> {specOf(t.specId).className}</span></span></span>
+                    {mode === 'mplus' && t.rating && <span className="text-[0.8125rem] text-dim max-lg:hidden">{whole(t.rating)}</span>}
+                  </Link>
+                ))}
+              </section>
+            ); })}
           </nav>
         )}
       </aside>

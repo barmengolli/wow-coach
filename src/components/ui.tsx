@@ -1,4 +1,4 @@
-import { colorOf, specOf, won } from '@/lib/game';
+import { colorOf, iconOf, specOf, won } from '@/lib/game';
 import type { Run } from '@/lib/types';
 
 const ICONS = {
@@ -19,10 +19,11 @@ export const Logo = () => (
   </svg>
 );
 
+// The class icon. The spec's initials in the class color sit underneath and show if the icon can't load.
 // Class colors only ever identify a character. Teal is the app's own color.
 export function ToonMark({ specId, size = 'size-9' }: { specId: number; size?: string }) {
   const color = colorOf(specId), { className, name } = specOf(specId);
-  return <span aria-hidden="true" className={`${size} grid shrink-0 place-items-center rounded-lg text-[0.8125rem] font-semibold`} style={{ color, background: `color-mix(in oklab, ${color} 17%, transparent)` }}>{name[0]}{className[0]}</span>;
+  return <span aria-hidden="true" className={`${size} relative grid shrink-0 place-items-center overflow-hidden rounded-lg text-[0.8125rem] font-semibold`} style={{ color, background: `color-mix(in oklab, ${color} 17%, transparent)` }}>{name[0]}{className[0]}<i className="absolute inset-0 scale-112 bg-cover" style={{ backgroundImage: `url(${iconOf(specId)})` }} /></span>;
 }
 
 export const toneOf = (r: Run['result']) => (won(r) ? 'text-teal' : r === 'Over time' ? 'text-late' : 'text-bad');
