@@ -133,7 +133,7 @@ function How({ d, run, facts }: { d: Death; run: RunDetail; facts: Known }) {
   const v = review(d, run, facts), kick = specOf(run.spec_id).kick?.ability; if (!v) return null;
   const speed = d.fell_in == null ? 'Low for a while first' : d.fell_in < 1 ? 'Healthy to dead in under a second' : `Healthy to dead in ${Math.round(d.fell_in)} s`;
   const why = v.answer === 'tank' ? `Your tank died ${Math.round(d.tank_down!)} s before.` : v.answer === 'kick' ? `This cast can be interrupted${d.kick_ready && kick ? `, and ${kick} was ready` : ''}.` : '';
-  return <span className="block text-[0.8125rem] text-dim">{why && <span className={v.answer === 'kick' ? 'text-late' : 'text-ink'}>{why} </span>}{speed}.{v.answer !== 'tank' && <> {v.ready.length && v.answer !== 'up' ? <span className={v.answer === 'had' ? 'text-bad' : ''}>{v.ready.join(' and ')} ready.</span> : v.answer === 'up' ? 'A defensive was already on.' : v.answer === 'kick' ? '' : 'Nothing was ready.'}</>}</span>;
+  return <span className="block text-[0.8125rem] text-dim">{why && <span className={v.answer === 'kick' ? 'text-late' : 'text-ink'}>{why} </span>}{speed}.{v.answer !== 'tank' && <> {v.ready.length && v.answer !== 'up' ? <span className={v.answer === 'had' ? 'text-bad' : ''}>{new Intl.ListFormat('en').format(v.ready)} ready.</span> : v.answer === 'up' ? 'A defensive was already on.' : v.answer === 'kick' ? '' : 'Nothing was ready.'}</>}</span>;
 }
 
 function Side({ slot, run, right = false }: { slot: 'A' | 'B'; run: RunDetail; right?: boolean }) {
