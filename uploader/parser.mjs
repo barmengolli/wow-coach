@@ -1,21 +1,18 @@
 // Reads one World of Warcraft combat log and yields a summary per Mythic+ key and per raid pull.
 // Only the log owner is summarised. `party` says who else was there, and sync.mjs scrambles those names before anything is sent.
 import { createReadStream, readFileSync } from 'node:fs';
-import { add, coach, enemyTimeline, gearLevel, NOT_PRESSED, PETS, plainName, pressesOf, round, top } from './coach.mjs';
+import { add, buttonLog, coach, enemyTimeline, gearLevel, NOT_PRESSED, PETS, plainName, POTIONS, pressesOf, round, top } from './coach.mjs';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`../data/${name}.json`, import.meta.url), 'utf8'));
 export const SEASONS = load('seasons');
 export const SPECS = load('specs');
-export const VERSION = 6; // raise this when the summary changes, and the uploader reads every log again
+export const VERSION = 7; // raise this when the summary changes, and the uploader reads every log again
 
-// Buffs worth following: each spec's burst window and the buff that makes its self-heal strong.
-const WATCHED = new Set(Object.values(SPECS).flatMap((s) => [s.burst?.aura, s.selfHeal?.ready]).filter(Boolean));
 
 
 const DAMAGE = new Set(['SPELL_DAMAGE', 'SPELL_PERIODIC_DAMAGE', 'RANGE_DAMAGE', 'SWING_DAMAGE']);
 const HEAL = new Set(['SPELL_HEAL', 'SPELL_PERIODIC_HEAL']);
 const ENERGIZE = new Set(['SPELL_ENERGIZE', 'SPELL_PERIODIC_ENERGIZE']);
-const POTIONS = new Set(['Potion of Recklessness', "Light's Potential", 'Liquid Luster']);
 const RAID_DIFFICULTIES = new Set([14, 15, 16, 17]);
 const MINE = 0x1, PLAYER = 0x400;
 
@@ -52,7 +49,7 @@ function itemLevel(line) {
 const seasonAt = (ms) => SEASONS.filter((s) => Date.parse(s.start) - 864e5 <= ms).at(-1) ?? null;
 
 function begin(mode, t, info) {
-  return { mode, t0: t, last: t, ...info, end: null, damage: 0, healing: 0, overhealing: 0, kicks: 0, who: new Map(), specs: new Map(), itemLevels: new Map(), damageBy: new Map(), timeline: enemyTimeline(), deaths: [], others: [], hits: [], fighting: new Set(), presses: [], casts: new Map(), castTimes: new Map(), gained: new Map(), lost: new Map(), aura: { stack: 0, paired: false, gained: 0, wasted: 0, before: 0, droppedAt: 0 }, log: [], buffs: new Map(), bosses: [], tanksDown: new Map(), stopped: new Set(), castBegan: new Map(), owners: new Map(), party: new Map() };
+  return { mode, t0: t, last: t, ...info, end: null, damage: 0, healing: 0, overhealing: 0, kicks: 0, who: new Map(), specs: new Map(), itemLevels: new Map(), damageBy: new Map(), timeline: enemyTimeline(), buttons: buttonLog(), mobs: new Map(), deaths: [], others: [], hits: [], fighting: new Set(), presses: [], casts: new Map(), castTimes: new Map(), gained: new Map(), lost: new Map(), aura: { stack: 0, paired: false, gained: 0, wasted: 0, before: 0, droppedAt: 0 }, log: [], buffs: new Map(), bosses: [], tanksDown: new Map(), stopped: new Set(), castBegan: new Map(), owners: new Map(), party: new Map() };
 }
 
 function finish(r, season) {
@@ -114,9 +111,17 @@ function finish(r, season) {
     death_log: r.deaths.map((d) => ({ second: Math.round((d.t - r.t0) / 1000), cause: d.cause, after_other: d.afterOther, ...deathDetail(d, r, spec) })),
     cooldowns, casts: top(r.casts, 20).filter(([, n]) => n > 1).map(([ability, n]) => ({ ability, casts: n, per_minute: round(n / Math.max(combat / 60, 0.1), 2) })), bosses: r.bosses, coach: { ...coach({ log: r.log, buffs: r.buffs, end: r.last / 1000, casts: r.casts }, spec), item_level: r.itemLevels.get(guid) ?? null, stopped: [...r.stopped] },
     damage: [...r.damageBy].map(([what, d]) => ({ what, ids: [...d.ids], amount: Math.round(d.amount) })).sort((a, b) => b.amount - a.amount).slice(0, 30),
+    buttons: r.mode === 'mplus' ? buttons(r, spec) : null,
     party: [...r.specs].filter(([g]) => g !== guid && r.names.has(g)).map(([g, spec_id]) => { const [name, realm = ''] = r.names.get(g).split('-'), p = tally(r, g); return { guid: g, name, realm, spec_id, deaths: p.deaths, kicks: p.kicks }; }),
     timeline: r.timeline.done(seconds, spec.burst ? pressesOf((r.castTimes.get(spec.burst.aura) ?? []).map((t) => (t - r.t0) / 1000)) : []),
   };
+}
+
+// Your presses and pulls, with the name of each kind of enemy.
+function buttons(r, spec) {
+  const since = (t) => t === null ? null : t - r.t0 / 1000, buffs = new Map([...r.buffs].map(([n, list]) => [n, list.map((w) => ({ start: since(w.start), end: since(w.end) }))]));
+  const b = r.buttons.done(spec, buffs, since(r.last / 1000));
+  return b && { ...b, mobs: Object.fromEntries([...r.mobs].filter(([id]) => b.pulls.some((p) => p.mobs.some(([m]) => m === id)))) };
 }
 
 const tally = (r, guid) => r.party.get(guid) ?? r.party.set(guid, { deaths: 0, kicks: 0 }).get(guid);
@@ -215,11 +220,9 @@ export async function* readLog(path) {
     if (ev.startsWith('SPELL_AURA_')) {
       if (!line.includes(',0x511,')) return;
       const f = split(), a = r.aura; if (!(Number(f[7]) & MINE && Number(f[7]) & PLAYER)) return;
-      if (WATCHED.has(f[10])) {
-        if (!r.buffs.has(f[10])) r.buffs.set(f[10], []);
-        const list = r.buffs.get(f[10]), open = list.at(-1)?.end === null ? list.at(-1) : null;
-        if (ev === 'SPELL_AURA_REMOVED') { if (open) open.end = at() / 1000; } else if (!open) list.push({ start: at() / 1000, end: null });
-      }
+      if (!r.buffs.has(f[10])) r.buffs.set(f[10], []);
+      const list = r.buffs.get(f[10]), open = list.at(-1)?.end === null ? list.at(-1) : null;
+      if (ev === 'SPELL_AURA_REMOVED') { if (open) open.end = at() / 1000; } else if (!open) list.push({ start: at() / 1000, end: null });
       if (f[10] !== 'Maelstrom Weapon') return;
       if (ev === 'SPELL_AURA_REMOVED' || ev === 'SPELL_AURA_REMOVED_DOSE') { a.before = a.stack; a.droppedAt = at(); }
       if (ev === 'SPELL_AURA_APPLIED') { a.stack = 1; a.paired = false; a.gained++; }
@@ -243,7 +246,7 @@ export async function* readLog(path) {
     if (damage) {
       const swing = ev === 'SWING_DAMAGE', i = swing ? 28 : 31; if (f.length < i + 7) return;
       const amount = (Number(f[i]) || 0) + (Number(f[i + 6]) || 0) - Math.max(0, Number(f[i + 2]) || 0);
-      if (mine && !(to & MINE)) { r.damage += amount; r.last = at(); r.timeline.add((r.last - r.t0) / 1000, f[5], amount); hit(from & PLAYER ? (swing ? 'Melee' : plainName(f[10])) : PETS, swing ? 1 : Number(f[9]), amount); }
+      if (mine && !(to & MINE)) { r.damage += amount; r.last = at(); r.timeline.add((r.last - r.t0) / 1000, f[5], amount); if (me) { const mob = Number(f[5].split('-')[5]) || 0; r.mobs.set(mob, f[6]); r.buttons.hit((r.last - r.t0) / 1000, swing ? 'Melee' : plainName(f[10]), f[5], mob, amount); } hit(from & PLAYER ? (swing ? 'Melee' : plainName(f[10])) : PETS, swing ? 1 : Number(f[9]), amount); }
       if (!swing && to & MINE && to & PLAYER) hurt(f, 12, amount, f[10], at());
     } else if (heal) {
       if (mine) { r.healing += Number(f[31]) || 0; r.overhealing += Number(f[33]) || 0; }
@@ -255,7 +258,7 @@ export async function* readLog(path) {
       if (ev === 'SPELL_CAST_START') { r.presses.push(at()); return; }
       if (NOT_PRESSED.has(f[10])) return;
       const t = at(), a = r.aura; r.presses.push(t); add(r.casts, f[10], 1);
-      r.log.push({ t: t / 1000, what: f[10], stacks: t - a.droppedAt < 100 ? Math.max(a.stack, a.before) : a.stack });
+      const stacks = t - a.droppedAt < 100 ? Math.max(a.stack, a.before) : a.stack; r.log.push({ t: t / 1000, what: f[10], stacks }); r.buttons.press((t - r.t0) / 1000, plainName(f[10]), stacks);
       if (!r.castTimes.has(f[10])) r.castTimes.set(f[10], []); r.castTimes.get(f[10]).push(t);
     }
   };

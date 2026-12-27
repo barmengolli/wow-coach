@@ -70,8 +70,8 @@ function findLogs(folder) {
 }
 
 async function send(config, runs) {
-  for (let i = 0; i < runs.length; i += 100) {
-    const res = await fetch(`${config.url}/api/ingest`, { method: 'POST', headers: { Authorization: `Bearer ${config.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ runs: runs.slice(i, i + 100) }) });
+  for (let i = 0; i < runs.length; i += 50) {
+    const res = await fetch(`${config.url}/api/ingest`, { method: 'POST', headers: { Authorization: `Bearer ${config.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ runs: runs.slice(i, i + 50) }) });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       throw Object.assign(new Error(body.error ?? `WoW Coach answered with code ${res.status}.`), { status: res.status });

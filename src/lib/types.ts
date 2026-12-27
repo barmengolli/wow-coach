@@ -36,13 +36,18 @@ export type Friend = { name: string; realm: string; friend: string };
 export type Damage = { what: string; amount: number; ids?: number[] };
 // One number per 5 seconds: enemies hit, and damage in thousands. Marks are when the burst cooldown was pressed.
 export type Timeline = { enemies: number[]; damage: number[]; marks: number[] };
+// Every press as [second, index in names, Maelstrom stacks, enemies hit, damage in thousands], and every pull.
+export type Press = [number, number, number, number, number];
+export type Pull = { from: number; to: number; amount: number; mobs: [number, number][] };
+export type Buttons = { names: string[]; presses: Press[]; moments: Record<string, [number, number][]>; pulls: Pull[]; mobs: Record<string, string> };
 export type RunDetail = Run & {
   casts: { ability: string; casts: number; per_minute: number }[];
   bosses: { boss: string; killed_at: number; fight?: number }[];
   damage: Damage[] | null;
   timeline: Timeline | null;
+  buttons?: Buttons | null;
 };
 // A better run of the same key by someone else. Never holds their name.
 export type Rival = Pick<RunDetail, 'level' | 'seconds' | 'dps' | 'deaths' | 'resource_wasted' | 'bosses' | 'started_at'> & {
-  report: string; fight: number; coach: Coach; damage: Damage[]; timeline?: Timeline; casts: { ability: string; casts: number }[]; cooldowns: { ability: string; used: number }[];
+  report: string; fight: number; coach: Coach; damage: Damage[]; timeline?: Timeline; buttons?: Buttons | null; icons?: Record<string, string>; casts: { ability: string; casts: number }[]; cooldowns: { ability: string; used: number }[];
 };

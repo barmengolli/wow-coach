@@ -1,13 +1,17 @@
+import Link from 'next/link';
 import { AutoForm } from '@/components/auto-form';
 import { Empty, Shell } from '@/components/shell';
+import { Reasons, SamePack } from '@/components/buttons';
 import { Group, type Row } from '@/components/side';
 import { Race } from '@/components/timeline';
 import { ToonMark } from '@/components/ui';
 import { requireLogin } from '@/lib/auth';
+import { packSize, type Pair, samePacks, share, sideOf, tells, whyHarder } from '@/lib/buttons';
 import { getRival, getRuns, listRuns } from '@/lib/db';
 import { clock, dayOf, one, pct, thousands } from '@/lib/format';
 import { specName, specOf } from '@/lib/game';
-import { lessons, pullSize, type Pulls } from '@/lib/lessons';
+import { lessons, pullSize, type Lesson, type Pulls } from '@/lib/lessons';
+import { outdated } from '@/lib/rival';
 import { toonKey, toons } from '@/lib/stats';
 import type { Rival, RunDetail } from '@/lib/types';
 import { wclReady } from '@/lib/wcl';
@@ -35,20 +39,20 @@ export default async function RivalPage({ searchParams }: { searchParams: Params
           <AutoForm className="min-w-0 max-sm:w-full"><label className="flex flex-col gap-1.5 text-[0.8125rem] text-dim">Your key
             <input type="hidden" name="toon" value={toon.key} />
             <select key={run.id} name="run" defaultValue={run.id} className="field text-base">{timed.map((r) => <option key={r.id} value={r.id}>{r.activity} +{r.level}, {dayOf(r.started_at)}, {clock(r.seconds)}</option>)}</select></label></AutoForm>
-          {wclReady() && run.timeline && <form action={search}><input type="hidden" name="run" value={run.id} /><Search label={!saved?.rival ? 'Find a rival' : saved.rival.timeline ? 'Find someone else' : 'Update this comparison'} /></form>}
+          {wclReady() && run.timeline && <form action={search}><input type="hidden" name="run" value={run.id} /><Search label={!saved?.rival ? 'Find a rival' : !outdated(saved.rival, run) ? 'Find someone else' : 'Update this comparison'} /></form>}
         </div>
         {!wclReady() ? <section className="panel max-w-xl"><h2>Connect Warcraft Logs</h2><p className="mt-2 text-dim">Add <code className="text-ink">WCL_CLIENT_ID</code> and <code className="text-ink">WCL_CLIENT_SECRET</code> in Vercel under Settings, Environment Variables, then redeploy.</p></section>
           : !run.timeline ? <section className="panel max-w-xl"><h2>Send your logs again</h2><p className="mt-2 text-dim">This key was sent before WoW Coach counted enemies. Double-click <code className="text-ink">uploader\sync.cmd</code> on your PC.</p></section>
           : <>
             {problem && <p role="status" className="mb-5 max-w-2xl border-l-2 border-late pl-4">{problem}</p>}
-            {saved?.rival && <Versus run={run} rival={saved.rival} />}
+            {saved?.rival && <Versus run={run} rival={saved.rival} pull={Number(q.pull) || 0} />}
           </>}
       </>}
     </Shell>
   );
 }
 
-function Versus({ run, rival }: { run: RunDetail; rival: Rival }) {
+function Versus({ run, rival, pull }: { run: RunDetail; rival: Rival; pull: number }) {
   const spec = specOf(run.spec_id), all = lessons(run, rival), better = all.filter((l) => l.gap > run.dps * 0.005).slice(0, 5), yours = all.filter((l) => l.gap < -run.dps * 0.005).reverse().slice(0, 3);
   const pulls = run.timeline && rival.timeline ? pullSize({ dps: run.dps, timeline: run.timeline }, { dps: rival.dps, timeline: rival.timeline }) : null;
   const ahead = rival.dps - run.dps, perMinute = (r: RunDetail | Rival, n: string) => (60 * (r.casts.find((c) => c.ability === n)?.casts ?? 0)) / r.seconds;
@@ -68,6 +72,9 @@ function Versus({ run, rival }: { run: RunDetail; rival: Rival }) {
   ];
   const names = [...new Set([...run.casts, ...rival.casts].map((c) => c.ability))].sort((m, n) => Math.max(perMinute(run, n), perMinute(rival, n)) - Math.max(perMinute(run, m), perMinute(rival, m))).slice(0, 12);
   const byDamage = [...all].sort((p, q) => Math.max(q.mine, q.theirs) - Math.max(p.mine, p.theirs)).slice(0, 12);
+  // Only worth a table when each cast hit clearly harder and both sides were read button by button.
+  const because = (l: Lesson) => { const why = run.buttons && rival.buttons && l.each && l.each >= 1.05 ? whyHarder(l.what, run.buttons, rival.buttons, run.spec_id, l.each) : null; return why && <details open={l === better[0]} className="mt-2"><summary className="cursor-pointer font-medium text-teal">Why each cast hit harder</summary><Reasons why={why} tone="text-azure" /></details>; };
+  const packs = run.buttons && rival.buttons ? samePacks(run.buttons, rival.buttons, run.bosses.map((b) => b.boss)).slice(0, 6) : [], pack = packs[Math.min(Math.max(0, pull), packs.length - 1)];
   const gear = [run.coach?.item_level, rival.coach.item_level];
 
   return (
@@ -87,7 +94,7 @@ function Versus({ run, rival }: { run: RunDetail; rival: Rival }) {
           <p className="mt-0.5 text-dim">They were {thousands(ahead)} ahead, or {Math.round((100 * ahead) / run.dps)}%.</p>
           {pulls && <Split pulls={pulls} />}
           <h3 className="mt-6 font-semibold">Abilities behind the gap</h3>
-          <ol className="mt-4 space-y-5">{better.map((l) => <Piece key={l.what} what={l.what} gap={l.gap} why={l.why} tone="bg-azure" top={better[0].gap} />)}</ol>
+          <ol className="mt-4 space-y-5">{better.map((l) => <Piece key={l.what} what={l.what} gap={l.gap} why={l.why} tone="bg-azure" top={better[0].gap}>{because(l)}</Piece>)}</ol>
         </section>
         <section className="panel xl:self-start">
           <h2>What you did better</h2>
@@ -97,6 +104,9 @@ function Versus({ run, rival }: { run: RunDetail; rival: Rival }) {
       </div>
 
       {(pulls || rival.bosses.length > 0) && <section className="panel"><Race key={run.id + rival.report} a={{ seconds: run.seconds, bosses: run.bosses, timeline: run.timeline }} b={{ seconds: rival.seconds, bosses: rival.bosses, timeline: rival.timeline }} names={['You', 'Rival']} burst={spec.burst?.aura} /></section>}
+
+      {!pack && spec.kit && !(run.buttons && rival.buttons) && <section className="panel"><h2>Same pack, side by side</h2><p className="mt-2 max-w-2xl text-dim">{run.buttons ? 'This rival was saved before the app kept every press. Choose “Update this comparison” above to read them again.' : <>This key was sent before the app kept every press. Double-click <code className="text-ink">uploader\sync.cmd</code> on your PC, then update this comparison.</>}</p></section>}
+      {pack && <Pack packs={packs} chosen={packs.indexOf(pack)} run={run} rival={rival} />}
 
       <section className="panel">
         <div className="grid gap-x-12 gap-y-9 *:min-w-0 md:grid-cols-2 xl:grid-cols-3 xl:gap-x-10">
@@ -109,6 +119,28 @@ function Versus({ run, rival }: { run: RunDetail; rival: Rival }) {
   );
 }
 
+// The same enemies in both keys, so what's left is what each of you pressed and when.
+function Pack({ packs, chosen, run, rival }: { packs: Pair[]; chosen: number; run: RunDetail; rival: Rival }) {
+  const pair = packs[chosen], me = sideOf(run.buttons!, pair.mine, run.spec_id), they = sideOf(rival.buttons!, pair.theirs, run.spec_id), burst = specOf(run.spec_id).burst?.aura;
+  const row = (label: string, x: number, y: number, show: (v: number) => string): Row => ({ label, a: show(x), b: show(y), x, y, better: show(x) === show(y) ? undefined : x > y ? 'a' : 'b' });
+  const full = (s: typeof me) => (s.spent[1] ? (100 * s.spent[0]) / s.spent[1] : 0), said = tells(me, they);
+  return (
+    <section className="panel" id="pack">
+      <h2>Same pack, side by side</h2>
+      <p className="mt-0.5 max-w-2xl text-dim">Pulls where you both fought the same enemies, their biggest leads first.</p>
+      <nav aria-label="Pulls" className="mt-4 flex gap-2 max-sm:-mx-1 max-sm:overflow-x-auto max-sm:px-1 max-sm:pb-2 sm:flex-wrap">{packs.map((p, i) => <Link key={i} href={`/rival?run=${encodeURIComponent(run.id)}&pull=${i}`} scroll={false} aria-current={i === chosen ? 'true' : undefined} className={`rounded-lg border px-3 py-1.5 transition-colors max-sm:shrink-0 ${i === chosen ? 'border-teal/50 bg-teal/12' : 'border-line hover:border-azure/60'}`}><span className="block font-medium">{p.name}</span><span className="block text-[0.8125rem] text-dim">{clock(Math.max(0, p.mine.from - 10))} in your key. {p.gap >= 0 ? `They did ${thousands(p.gap)} more` : `You did ${thousands(-p.gap)} more`}</span></Link>)}</nav>
+      <div className="mt-6 grid gap-x-12 gap-y-6 *:min-w-0 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+        <div>
+          <p><span className="text-3xl font-semibold tracking-tight">{thousands(they.dps)}</span> <span className="text-dim">DPS to your</span> <span className="text-3xl font-semibold tracking-tight">{thousands(me.dps)}</span></p>
+          {said.length ? <ul className="mt-4 space-y-3">{said.map((s) => <li key={s} className="border-l-2 border-azure pl-4">{s}</li>)}</ul> : <p className="mt-4 text-dim">You both played this pull much the same. The rest is gear, talents, crits and what the group did.</p>}
+        </div>
+        <Group title="This pull" rows={[row('Enemies hit', packSize(pair.mine), packSize(pair.theirs), String), { label: 'Length', a: clock(me.seconds), b: clock(they.seconds) }, row('Buttons a minute', me.perMinute, they.perMinute, (v) => String(Math.round(v))), ...(burst ? [row(`Time in ${burst}`, share(me, burst), share(they, burst), pct)] : []), row('Spent at full stacks', full(me), full(they), pct)]} />
+      </div>
+      <SamePack key={chosen} pair={pair} me={me} they={they} icons={rival.icons ?? {}} burst={burst} />
+    </section>
+  );
+}
+
 function Who({ name, run, gear, mark, right = false }: { name: string; run: RunDetail | Rival; gear?: number | null; mark: React.ReactNode; right?: boolean }) {
   return (
     <div className={`flex min-w-0 items-center gap-3 sm:gap-4 ${right ? 'flex-row-reverse text-right' : ''}`}>
@@ -118,12 +150,13 @@ function Who({ name, run, gear, mark, right = false }: { name: string; run: RunD
   );
 }
 
-function Piece({ what, gap, why, tone, top }: { what: string; gap: number; why: string; tone: string; top: number }) {
+function Piece({ what, gap, why, tone, top, children }: { what: string; gap: number; why: string; tone: string; top: number; children?: React.ReactNode }) {
   return (
     <li>
       <div className="flex items-baseline justify-between gap-3"><span className="font-medium">{what}</span><span className="font-semibold">+{thousands(gap)}</span></div>
       <span aria-hidden="true" className="mt-1.5 block h-1.5 rounded-full bg-raised"><i className={`block h-full rounded-full ${tone}`} style={{ width: `${Math.min(100, Math.max(3, (100 * gap) / top))}%` }} /></span>
       <p className="mt-1.5 text-dim">{why}</p>
+      {children}
     </li>
   );
 }

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { gearLevel } from './coach.mjs';
-import { fields, readLog, timeOf } from './parser.mjs';
+import { gearLevel, isItem } from './coach.mjs';
+import { fields, readLog, SPECS, timeOf } from './parser.mjs';
 import { codeOf, scramble } from './party.mjs';
 
 const ME = 'Player-1-A,"Testy-Realm-US",0x511,0x80000000', PAL = 'Player-1-B,"Other-Realm-US",0x512,0x80000000', MOB = 'Creature-0-1,"Mob, the Big",0xa48,0x80000000';
@@ -91,4 +91,10 @@ test('the group is remembered, a pet\'s interrupt is its owner\'s, and names are
   assert.deepEqual(r.party, [{ guid: 'Player-1-B', name: 'Other', realm: 'Realm', spec_id: 266, deaths: 1, kicks: 1 }]); assert.equal(r.kicks, 0);
   const sent = scramble(r.party, 'token'), text = JSON.stringify({ ...r, party: sent });
   assert.ok(!text.includes('Other') && !text.includes('Player-1-B'), 'no other player is named'); assert.equal(sent[0].n, codeOf('oTHER', 'token')); assert.notEqual(sent[0].n, codeOf('Other', 'another'));
+});
+test('every press knows its stacks, enemies and damage, and hits group into pulls', async () => {
+  const many = Array.from({ length: 10 }, (_, i) => hit(20 + i)), [r] = await key([buff(10, true, 'Ascendance'), cast(20, 'Zap'), ...many, buff(25, false, 'Ascendance'), cast(60, 'Some Trinket'), hit(60, 5000)]);
+  const b = r.buttons, press = b.presses.find((p) => b.names[p[1]] === 'Zap');
+  assert.deepEqual(press.slice(2), [0, 1, 2]); // hits more than 1.2 seconds later aren't this press
+  assert.deepEqual(b.moments, { Ascendance: [[10, 25]] }); assert.equal(b.pulls.length, 1); assert.equal(b.pulls[0].amount, 10); assert.ok(isItem('Some Trinket', SPECS[263]) && !isItem('Stormstrike', SPECS[263]) && !isItem('Liquid Luster', SPECS[263]));
 });

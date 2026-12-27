@@ -67,3 +67,37 @@ export function enemyTimeline() {
     },
   };
 }
+
+// Button by button: every press with what it did, and every pull with what was in it.
+export const POTIONS = new Set(['Potion of Recklessness', "Light's Potential", 'Liquid Luster']);
+// A press that isn't in the spec's kit is a trinket or another item.
+export const isItem = (what, spec) => !!spec.kit && !spec.kit.includes(what) && !POTIONS.has(what) && !/health|healing/i.test(what);
+const LANDS = 1.2, APART = 5; // seconds for a hit to belong to a press, and without a hit before a new pull
+export function buttonLog() {
+  const presses = [], hits = [];
+  return {
+    press(t, what, stacks) { presses.push({ t, what, stacks, on: new Set(), amount: 0 }); },
+    hit(t, what, target, mob, amount) { hits.push({ t, what, target, mob, amount }); },
+    // Times are seconds since the run began. `buffs` holds when each of your buffs was up, by name.
+    done(spec, buffs, end) {
+      if (!spec.kit) return null;
+      presses.sort((a, b) => a.t - b.t); hits.sort((a, b) => a.t - b.t);
+      const latest = new Map(), pulls = []; let p = 0;
+      for (const h of hits) {
+        while (p < presses.length && presses[p].t <= h.t + 0.05) latest.set(presses[p].what, presses[p++]);
+        const by = latest.get(h.what); if (by && h.t - by.t <= LANDS) { by.on.add(h.target); by.amount += h.amount; }
+        let pull = pulls.at(-1); if (!pull || h.t - pull.to > APART) pulls.push(pull = { from: h.t, to: h.t, amount: 0, mobs: new Map() });
+        pull.to = h.t; pull.amount += h.amount;
+        if (!pull.mobs.has(h.mob)) pull.mobs.set(h.mob, new Set()); pull.mobs.get(h.mob).add(h.target);
+      }
+      const names = [...new Set(presses.map((x) => x.what))], moments = {};
+      const mark = (label, list, most = 1e9) => { const w = (list ?? []).map((x) => [round(x.start, 1), round(x.end ?? end, 1)]).filter(([a, b]) => b > a && b - a <= most); if (w.length) moments[label] = [...(moments[label] ?? []), ...w].sort((a, b) => a[0] - b[0]); };
+      if (spec.burst) mark(spec.burst.aura, buffs.get(spec.burst.aura));
+      for (const n of names) if (POTIONS.has(n)) mark('Potion', buffs.get(n)); else if (isItem(n, spec)) mark('Trinket', buffs.get(n), 60);
+      return {
+        names, presses: presses.map((x) => [round(x.t, 1), names.indexOf(x.what), x.stacks, x.on.size, Math.round(x.amount / 1000)]), moments,
+        pulls: pulls.filter((x) => x.to - x.from >= 8).map((x) => ({ from: round(x.from, 1), to: round(x.to, 1), amount: Math.round(x.amount / 1000), mobs: [...x.mobs].map(([id, who]) => [id, who.size]) })),
+      };
+    },
+  };
+}

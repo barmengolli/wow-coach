@@ -21,9 +21,10 @@ function clean(input: unknown) {
   if (row.coach != null && (typeof row.coach !== 'object' || JSON.stringify(row.coach).length > 5000)) return null;
   if (row.damage != null && (!Array.isArray(row.damage) || row.damage.length > 40)) return null;
   if (row.timeline != null && (typeof row.timeline !== 'object' || JSON.stringify(row.timeline).length > 20000)) return null;
+  if (row.buttons != null && (typeof row.buttons !== 'object' || JSON.stringify(row.buttons).length > 150000)) return null;
   const party = row.party == null ? null : Array.isArray(row.party) && row.party.length <= 40 ? row.party.map(member) : [null];
   if (party?.includes(null)) return null;
-  out.party = party; out.timeline = row.timeline ?? null; out.coach = row.coach ?? null; out.damage = row.damage ?? null;
+  out.party = party; out.timeline = row.timeline ?? null; out.buttons = row.buttons ?? null; out.coach = row.coach ?? null; out.damage = row.damage ?? null;
   return out;
 }
 
