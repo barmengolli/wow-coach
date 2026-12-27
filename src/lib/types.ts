@@ -9,6 +9,8 @@ export type Death = {
   taken?: { what: string; share: number }[];
   defensives?: { ability: string; state: 'up' | 'ready' | 'recharging' }[];
   heal_ready?: boolean | null;
+  tank_down?: number | null; // seconds since the last tank died, when none was standing
+  kick_ready?: boolean | null; // your interrupt, when the cast that killed you began
 };
 export type Coach = {
   burst?: { windows: number; short: number; full: number; strikes: number; presses: number; idle: number; other: Record<string, number> };
@@ -16,6 +18,7 @@ export type Coach = {
   defensives?: Record<string, number>;
   self_heals?: number;
   item_level?: number | null;
+  stopped?: string[]; // enemy casts anyone in the group interrupted
 };
 
 export type Run = {

@@ -8,7 +8,7 @@ import { requireLogin } from '@/lib/auth';
 import { getRuns, listRuns } from '@/lib/db';
 import { clock, dateTime, dayOf, one, pct, thousands } from '@/lib/format';
 import { levelName, parseMode, specName, specOf, won } from '@/lib/game';
-import { neverPressed, review, toonKey, toons } from '@/lib/stats';
+import { known, review, toonKey, toons, type Known } from '@/lib/stats';
 import type { Death, Run, RunDetail } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -74,13 +74,13 @@ export default async function Compare({ searchParams }: { searchParams: Search }
           </> : <p className="mt-2 text-dim">Nothing matches. Try another level or character.</p>}
         </section>
 
-        {A && B && <SideBySide a={A} b={B} unused={[A, B].map((r) => neverPressed(runs.filter((x) => toonKey(x) === toonKey(r))))} />}
+        {A && B && <SideBySide a={A} b={B} facts={[A, B].map((r) => known(runs.filter((x) => toonKey(x) === toonKey(r)), runs))} />}
       </div>
     </Shell>
   );
 }
 
-function SideBySide({ a, b, unused }: { a: RunDetail; b: RunDetail; unused: Set<string>[] }) {
+function SideBySide({ a, b, facts }: { a: RunDetail; b: RunDetail; facts: Known[] }) {
   const mode = a.mode, raid = mode === 'raid', same = toonKey(a) === toonKey(b), finished = a.result !== 'Not finished' && b.result !== 'Not finished';
   const row = (label: string, pick: (r: RunDetail) => number | null, show: (x: number | null) => string, dir: -1 | 0 | 1 = 0): Row => {
     const x = pick(a), y = pick(b), differs = x != null && y != null && show(x) !== show(y);
@@ -118,7 +118,7 @@ function SideBySide({ a, b, unused }: { a: RunDetail; b: RunDetail; unused: Set<
         <div className="space-y-9"><Group title="Result" rows={result} /><Group title="How you played" rows={play} note={same ? undefined : 'These are different specs, so the better side isn\u2019t marked here.'} /></div>
         <div className="space-y-9">
           {casts.length > 0 && <Group title="Casts per minute of combat" rows={casts} shared />}
-          {a.deaths + b.deaths > 0 && <div><h3 className="font-semibold">Your deaths</h3><div className="mt-3 grid grid-cols-2 gap-6">{[a, b].map((r, i) => <ul key={r.id} className={`space-y-1.5 ${i ? 'text-right' : ''}`}>{r.death_log.length ? r.death_log.map((d) => <li key={d.second}>{d.cause}<span className="block text-[0.8125rem] text-dim">at {clock(d.second)}{d.after_other ? ', after a teammate' : ''}</span><How d={d} unused={unused[i]} heal={specOf(r.spec_id).selfHeal?.ability} /></li>) : <li className="text-dim">None</li>}</ul>)}</div></div>}
+          {a.deaths + b.deaths > 0 && <div><h3 className="font-semibold">Your deaths</h3><div className="mt-3 grid grid-cols-2 gap-6">{[a, b].map((r, i) => <ul key={r.id} className={`space-y-1.5 ${i ? 'text-right' : ''}`}>{r.death_log.length ? r.death_log.map((d) => <li key={d.second}>{d.cause}<span className="block text-[0.8125rem] text-dim">at {clock(d.second)}{d.after_other ? ', after a teammate' : ''}</span><How d={d} run={r} facts={facts[i]} /></li>) : <li className="text-dim">None</li>}</ul>)}</div></div>}
         </div>
       </div>
     </section>
@@ -129,10 +129,11 @@ function SideBySide({ a, b, unused }: { a: RunDetail; b: RunDetail; unused: Set<
 const lane = ({ seconds, bosses, timeline }: RunDetail) => ({ seconds, bosses, timeline });
 
 // How the death went, and what could have answered it.
-function How({ d, unused, heal }: { d: Death; unused: Set<string>; heal?: string }) {
-  const v = review(d, unused, heal); if (!v) return null;
+function How({ d, run, facts }: { d: Death; run: RunDetail; facts: Known }) {
+  const v = review(d, run, facts), kick = specOf(run.spec_id).kick?.ability; if (!v) return null;
   const speed = d.fell_in == null ? 'Low for a while first' : d.fell_in < 1 ? 'Healthy to dead in under a second' : `Healthy to dead in ${Math.round(d.fell_in)} s`;
-  return <span className="block text-[0.8125rem] text-dim">{speed}. {v.answer === 'up' ? 'A defensive was already on.' : v.ready.length ? <span className={v.answer === 'had' ? 'text-bad' : ''}>{v.ready.join(' and ')} ready.</span> : 'Nothing was ready.'}</span>;
+  const why = v.answer === 'tank' ? `Your tank died ${Math.round(d.tank_down!)} s before.` : v.answer === 'kick' ? `This cast can be interrupted${d.kick_ready && kick ? `, and ${kick} was ready` : ''}.` : '';
+  return <span className="block text-[0.8125rem] text-dim">{why && <span className={v.answer === 'kick' ? 'text-late' : 'text-ink'}>{why} </span>}{speed}.{v.answer !== 'tank' && <> {v.ready.length && v.answer !== 'up' ? <span className={v.answer === 'had' ? 'text-bad' : ''}>{v.ready.join(' and ')} ready.</span> : v.answer === 'up' ? 'A defensive was already on.' : v.answer === 'kick' ? '' : 'Nothing was ready.'}</>}</span>;
 }
 
 function Side({ slot, run, right = false }: { slot: 'A' | 'B'; run: RunDetail; right?: boolean }) {

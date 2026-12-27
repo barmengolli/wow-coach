@@ -73,3 +73,15 @@ test('the timeline counts different enemies every 5 seconds', async () => {
   assert.deepEqual(r.timeline.enemies.slice(0, 3), [1, 2, 0]); assert.deepEqual(r.timeline.damage.slice(0, 2), [2, 2]); assert.deepEqual(r.timeline.marks, [7]); assert.equal(r.timeline.enemies.length, 300);
   assert.deepEqual(r.damage, [{ what: 'Zap', ids: [1], amount: 3500 }]);
 });
+
+test('a melee death right after the tank dies is told apart, until the tank is back up', async () => {
+  const TANK = 'Player-1-T,"Shield-Realm-US",0x512,0x80000000', dead = (s, who) => `${at(s)}  UNIT_DIED,0000,nil,0x80000000,0x80000000,${who},0`;
+  const tank = info(0).replace(/Player-1-[A-Z]/, 'Player-1-T').replace(/,263,\[/, ',66,[');
+  const [r] = await key([tank, cast(1, 'Stormstrike'), ouch(29, 1000, 0), dead(30, TANK), dead(34, ME), `${at(60)}  SPELL_RESURRECT,${ME},${TANK},20484,"Rebirth",0x8`, ouch(100, 1000, 0), dead(100, ME), dead(200, TANK), `${at(230)}  SPELL_CAST_SUCCESS,${TANK},${MOB},1,"Taunt",0x1`, dead(231, ME)]);
+  assert.deepEqual(r.death_log.map((d) => d.tank_down), [4, null, null]);
+});
+test('casts the group stopped are remembered, and whether your interrupt was ready', async () => {
+  const starts = (s, spell) => `${at(s)}  SPELL_CAST_START,${MOB},0000000000000000,nil,0x80000000,0x80000000,7,"${spell}",0x1`, die = (s) => `${at(s)}  UNIT_DIED,0000,nil,0x80000000,0x80000000,${ME},0`;
+  const [r] = await key([`${at(5)}  SPELL_INTERRUPT,${ME},${MOB},57994,"Wind Shear",0x8,7,"Smash",4`, cast(20, 'Wind Shear'), starts(25, 'Smash'), ouch(27, 1000, 0), die(27), starts(60, 'Smash'), ouch(62, 1000, 0), die(62)]);
+  assert.deepEqual(r.coach.stopped, ['Smash']); assert.deepEqual(r.death_log.map((d) => d.kick_ready), [false, true]);
+});

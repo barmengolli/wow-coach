@@ -6,7 +6,7 @@ import { requireLogin } from '@/lib/auth';
 import { listRuns } from '@/lib/db';
 import { clock, dateTime, one, pct, thousands, two, whole } from '@/lib/format';
 import { DIFFICULTY, levelName, parseMode, specName, specOf } from '@/lib/game';
-import { byActivity, cooldownUse, deathReview, focus, history, killers, numbers, toons, trend, type Numbers } from '@/lib/stats';
+import { byActivity, cooldownUse, deathReview, focus, history, killers, numbers, REACT, TANK, toons, trend, type Numbers } from '@/lib/stats';
 
 export const dynamic = 'force-dynamic';
 type Search = Promise<Record<string, string | string[] | undefined>>;
@@ -14,11 +14,11 @@ type Metric = { label: string; key: keyof Numbers; show: (x: number | null) => s
 
 export default async function Overview({ searchParams }: { searchParams: Search }) {
   await requireLogin();
-  const q = await searchParams, mode = parseMode(q.mode), raid = mode === 'raid', all = toons(await listRuns(mode));
+  const q = await searchParams, mode = parseMode(q.mode), raid = mode === 'raid', everyone = await listRuns(mode), all = toons(everyone);
   if (!all.length) return <Shell mode={mode} page="overview" toons={[]}><Empty mode={mode} /></Shell>;
 
   const toon = all.find((t) => t.key === q.toon) ?? all[0], { runs } = toon, spec = specOf(toon.specId), run = raid ? 'pull' : 'key';
-  const n = numbers(runs), change = trend(runs), activities = byActivity(runs), causes = killers(runs), cds = cooldownUse(runs), tips = focus(runs, raid), falls = deathReview(runs);
+  const n = numbers(runs), change = trend(runs), activities = byActivity(runs), causes = killers(runs, everyone), cds = cooldownUse(runs), tips = focus(runs, everyone, raid), falls = deathReview(runs, everyone);
   const rated = all.filter((t) => t.character === toon.character).flatMap((t) => t.runs).filter((r) => r.rating).sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
   const compare = (activity: string) => `/compare?mode=${mode}&activity=${encodeURIComponent(activity)}&toon=${encodeURIComponent(toon.key)}`;
   const killed = activities.filter((a) => a.wins).length, best = Math.max(0, ...runs.filter((r) => r.result === 'Kill').map((r) => (r.level === 17 ? 13 : r.level)));
@@ -93,7 +93,7 @@ export default async function Overview({ searchParams }: { searchParams: Search 
         <section className="panel xl:self-start">
           <h2>How you die</h2>
           {falls.total > 0 && <Falls {...falls} />}
-          {causes.length ? <ol className="mt-4 space-y-3.5">{causes.slice(0, falls.total ? 5 : 7).map((c) => <li key={c.cause}><div className="mb-1.5 flex justify-between gap-3"><span className="truncate">{c.cause}</span><span className="font-semibold">{c.deaths}</span></div><Meter value={(100 * c.deaths) / causes[0].deaths} /></li>)}</ol> : <p className="mt-3 text-dim">No deaths recorded.</p>}
+          {causes.length ? <ol className="mt-4 space-y-3.5">{causes.slice(0, falls.total ? 5 : 7).map((c) => <li key={c.cause}><div className="mb-1.5 flex justify-between gap-3"><span className="truncate">{c.cause}{c.stoppable && <span className="text-dim"> can be interrupted</span>}</span><span className="font-semibold">{c.deaths}</span></div><Meter value={(100 * c.deaths) / causes[0].deaths} /></li>)}</ol> : <p className="mt-3 text-dim">No deaths recorded.</p>}
         </section>
 
         {!raid && <section className="panel">
@@ -122,14 +122,18 @@ export default async function Overview({ searchParams }: { searchParams: Search 
   );
 }
 
-const ANSWERS = [['had', 'Something was ready', 'bg-bad'], ['none', 'Nothing was ready', 'bg-late'], ['up', 'Defensive already on', 'bg-azure'], ['fast', 'Too fast to react', 'bg-dim/60']] as const;
+const ANSWERS = [
+  ['had', 'You had something ready', 'bg-bad'], ['kick', 'An interruptible cast got through', 'bg-late'],
+  ['none', 'Nothing was ready', 'bg-azure'], ['up', 'Defensive already on', 'bg-azure/55'], ['fast', 'Too fast to react', 'bg-dim/60'], ['tank', 'Your tank died first', 'bg-dim/30'],
+] as const;
 function Falls({ total, count }: ReturnType<typeof deathReview>) {
+  const shown = ANSWERS.filter(([k]) => count[k] > 0);
   return (
     <div className="mt-3 mb-6">
-      <div aria-hidden="true" className="flex h-2.5 gap-0.5 overflow-hidden rounded-full">{ANSWERS.map(([k, , color]) => count[k] > 0 && <span key={k} className={color} style={{ flexGrow: count[k] }} />)}</div>
-      <ul className="mt-3 space-y-1.5">{ANSWERS.map(([k, label, color]) => <li key={k} className="flex items-center gap-2.5"><i className={`size-2.5 rounded-xs ${color}`} /><span className="flex-1">{label}</span><span className="font-semibold">{count[k]}</span></li>)}</ul>
-      <p className="mt-3 text-[0.8125rem] text-dim">Of {total} deaths. Too fast means under 2 seconds from 80% health to dead.</p>
-      <h3 className="mt-6 -mb-1 font-semibold">What kills you</h3>
+      <div aria-hidden="true" className="flex h-2.5 gap-0.5 overflow-hidden rounded-full">{shown.map(([k, , color]) => <span key={k} className={color} style={{ flexGrow: count[k] }} />)}</div>
+      <ul className="mt-3 space-y-1.5">{shown.map(([k, label, color]) => <li key={k} className="flex items-center gap-2.5"><i className={`size-2.5 rounded-xs ${color}`} /><span className="flex-1">{label}</span><span className="font-semibold">{count[k]}</span></li>)}</ul>
+      <p className="mt-3 text-[0.8125rem] text-dim">Of {total} deaths.{count.tank > 0 && ` Tank died first means melee killed you within ${TANK} seconds of it, so it isn\u2019t held against you.`}{count.fast > 0 && ` Too fast means under ${REACT} seconds from 80% health to dead.`}</p>
+      <h3 className="mt-6 -mb-1 font-semibold">What kills you{count.tank > 0 && <span className="font-normal text-dim"> while your tank is up</span>}</h3>
     </div>
   );
 }
