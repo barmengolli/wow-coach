@@ -5,7 +5,7 @@ const full = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', 
 
 export const dayOf = (iso: string) => day.format(new Date(iso));
 export const dateTime = (iso: string) => full.format(new Date(iso));
-export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+export const clock = (s: number) => { const n = Math.round(s); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; };
 export const pct = (x: number | null) => (x == null ? '–' : `${Math.round(x)}%`);
 export const one = (x: number | null) => (x == null ? '–' : x.toFixed(1));
 export const two = (x: number | null) => (x == null ? '–' : x.toFixed(2));
