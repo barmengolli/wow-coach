@@ -1,11 +1,10 @@
 import Link from 'next/link';
-import { AutoForm } from '@/components/auto-form';
 import { Empty, Shell } from '@/components/shell';
 import { Icon, Meter, Outcome, ToonMark } from '@/components/ui';
 import { requireLogin } from '@/lib/auth';
 import { findPlayer, listFriends, listGroupRuns } from '@/lib/db';
 import { dayOf, one, pct, whole } from '@/lib/format';
-import { parseMode, seasons, specName, won } from '@/lib/game';
+import { inSeason, parseMode, parseSeason, seasons, specName, won } from '@/lib/game';
 import { circles, listed, matches, pals, people, realmName, sameStretch, tidyName, withAll, withFriends, type Pal, type Shared } from '@/lib/friends';
 import { against, rate, totals } from '@/lib/season';
 import type { Friend, Mode } from '@/lib/types';
@@ -22,36 +21,35 @@ const sum = <T,>(rows: T[], pick: (r: T) => number) => rows.reduce((n, r) => n +
 
 export default async function FriendsPage({ searchParams }: { searchParams: Params }) {
   await requireLogin();
-  const q = await searchParams, mode = parseMode(q.mode), season = seasons.find((s) => s.id === q.season) ?? seasons.at(-1)!, token = process.env.UPLOAD_TOKEN!;
+  const q = await searchParams, mode = parseMode(q.mode), season = parseSeason(q.season), token = process.env.UPLOAD_TOKEN!;
   const [friends, ...played] = await Promise.all([listFriends(), ...seasons.map((s) => listGroupRuns(mode, s.id))]);
   const all = played.map((rows) => withFriends(rows, friends, token)), runs = all[seasons.indexOf(season)], ready = runs.some((r) => r.party);
   const list = pals(runs, friends), asked = [q.friend ?? []].flat(), chosen = list.map((p) => p.friend).filter((n) => asked.includes(n)), typed = tidyName(typeof q.find === 'string' ? q.find.slice(0, 60) : '');
-  const keep = (names: string[] = []) => `/friends?mode=${mode}${season !== seasons.at(-1) ? `&season=${season.id}` : ''}${names.map((n) => `&friend=${encodeURIComponent(n)}`).join('')}`;
+  const keep = (names: string[] = []) => `/friends?mode=${mode}${inSeason(season)}${names.map((n) => `&friend=${encodeURIComponent(n)}`).join('')}`;
 
   return (
-    <Shell mode={mode} page="friends" toons={[]}>
+    <Shell mode={mode} season={season} page="friends" toons={[]}>
       <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>{chosen.length ? <Link href={keep()} className="font-medium text-teal hover:underline">All friends</Link> : <><h1>Friends</h1><p className="mt-1 text-dim">{season.name}</p></>}</div>
         <div className="flex flex-wrap items-end gap-3">
-          {seasons.length > 1 && <AutoForm><input type="hidden" name="mode" value={mode} />{chosen.map((n) => <input key={n} type="hidden" name="friend" value={n} />)}<label className="flex flex-col gap-1.5 text-[0.8125rem] text-dim">Season<select key={season.id} name="season" defaultValue={season.id} className="field text-base">{[...seasons].reverse().map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label></AutoForm>}
-          <form method="get" className="flex items-end gap-2"><input type="hidden" name="mode" value={mode} />
+          <form method="get" className="flex items-end gap-2"><input type="hidden" name="mode" value={mode} /><input type="hidden" name="season" value={season.id} />
             <label className="flex flex-col gap-1.5 text-[0.8125rem] text-dim">Find a friend<input key={typed} name="find" defaultValue={typed} placeholder="Exact character name" required maxLength={60} autoComplete="off" spellCheck={false} className="field w-56 text-base" /></label>
             <button className="button">Find</button>
           </form>
         </div>
       </header>
 
-      {typed && <Search typed={typed} mode={mode} friends={friends} token={token} ready={ready} />}
+      {typed && <Search typed={typed} link={keep} seasonId={season.id} mode={mode} friends={friends} token={token} ready={ready} />}
       {!runs.length ? <Empty mode={mode} />
         : !ready ? <section className="panel max-w-xl"><h2>Sync once to fill this in</h2><p className="mt-2 text-dim">On your PC, double-click <code className="text-ink">uploader\sync.cmd</code>. It reads your logs again to learn who was in each group. Names are scrambled before they leave your PC. Only friends you star here are saved by name.</p></section>
         : !friends.length ? !typed && <section className="panel max-w-xl"><h2>Star your first friend</h2><p className="mt-2 text-dim">Type the exact name of a character you&apos;ve played with. Star it, and every {words(mode).run} you played together counts, past ones too.</p></section>
-        : chosen.length ? <Together names={chosen} everyone={list} runs={runs} friends={friends} mode={mode} season={season.name} link={keep} />
+        : chosen.length ? <Together names={chosen} everyone={list} runs={runs} friends={friends} mode={mode} season={season.name} seasonId={season.id} link={keep} />
         : <Everyone runs={runs} list={list} mode={mode} link={keep} before={seasons.map((s, i) => ({ name: s.name, runs: all[i] })).filter((s) => s.runs.some((r) => r.mates.length))} />}
     </Shell>
   );
 }
 
-async function Search({ typed, mode, friends, token, ready }: { typed: string; mode: Mode; friends: Friend[]; token: string; ready: boolean }) {
+async function Search({ typed, link, seasonId, mode, friends, token, ready }: { typed: string; link: (names: string[]) => string; seasonId: string; mode: Mode; friends: Friend[]; token: string; ready: boolean }) {
   const n = codeOf(typed, token), found = matches(await findPlayer(n), n), names = [...new Set(friends.map((f) => f.friend))];
   if (!found.length) return ready && <section className="panel mb-5"><p>No one called <b className="font-semibold">{typed}</b> has been in your groups.</p><p className="mt-1 text-dim">The name has to be exact, including accents like ø or é.</p></section>;
   return (
@@ -60,8 +58,8 @@ async function Search({ typed, mode, friends, token, ready }: { typed: string; m
         const known = friends.find((x) => x.name === typed && x.realm === f.realm), together = [f.keys && count(f.keys, 'mplus'), f.pulls && count(f.pulls, 'raid')].filter(Boolean).join(' and ');
         return <li key={f.realm} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
           <div className="flex items-center gap-4"><ToonMark specId={f.specId} size="size-11 text-base" /><div><p className="font-semibold">{typed} <span className="font-normal text-dim">{realmName(f.realm)}</span></p><p className="text-dim">{specName(f.specId)}. {together} with you, last on {dayOf(f.last)}.</p></div></div>
-          {known ? <p className="flex items-center gap-2 text-teal"><Icon name="star" className="size-4.5 fill-current" /><Link href={`/friends?mode=${mode}&friend=${encodeURIComponent(known.friend)}`} className="font-medium hover:underline">{known.friend === typed ? 'Already a friend' : `Alt of ${known.friend}`}</Link></p> : (
-            <form action={star} className="flex flex-wrap items-center gap-2"><input type="hidden" name="mode" value={mode} /><input type="hidden" name="name" value={typed} /><input type="hidden" name="realm" value={f.realm} />
+          {known ? <p className="flex items-center gap-2 text-teal"><Icon name="star" className="size-4.5 fill-current" /><Link href={link([known.friend])} className="font-medium hover:underline">{known.friend === typed ? 'Already a friend' : `Alt of ${known.friend}`}</Link></p> : (
+            <form action={star} className="flex flex-wrap items-center gap-2"><input type="hidden" name="season" value={seasonId} /><input type="hidden" name="mode" value={mode} /><input type="hidden" name="name" value={typed} /><input type="hidden" name="realm" value={f.realm} />
               {names.length > 0 && <select name="friend" aria-label="Who is this?" className="field"><option value="">New friend</option>{names.map((x) => <option key={x} value={x}>Alt of {x}</option>)}</select>}
               <button className="button gap-2"><Icon name="star" />Star</button>
             </form>)}
@@ -125,7 +123,7 @@ const Marks = ({ pal }: { pal: Pal }) => <div className="mt-2 flex flex-wrap gap
 
 // One friend, or several who were all in the group. The first panel holds everything worth sharing, so one screenshot is enough.
 const SHADES = [['bg-azure', 'text-azure'], ['bg-[#a9b8ff]', 'text-[#a9b8ff]'], ['bg-dim', 'text-dim']];
-function Together({ names, everyone, runs: all, friends, mode, season, link }: { names: string[]; everyone: Pal[]; runs: Shared[]; friends: Friend[]; mode: Mode; season: string; link: (names: string[]) => string }) {
+function Together({ names, everyone, runs: all, friends, mode, season, seasonId, link }: { names: string[]; everyone: Pal[]; runs: Shared[]; friends: Friend[]; mode: Mode; season: string; seasonId: string; link: (names: string[]) => string }) {
   const several = names.length > 1, runs = withAll(all, names), group = pals(runs, friends).filter((p) => names.includes(p.friend)).sort((a, b) => names.indexOf(a.friend) - names.indexOf(b.friend)), label = listed(names);
   const raid = mode === 'raid', w = words(mode), t = totals(runs), bosses = new Set(runs.filter((r) => won(r.result)).map((r) => r.activity)).size, toons = group.flatMap((p) => p.toons).filter((x) => x.runs.length).sort((a, b) => b.runs.length - a.runs.length);
   const table = <K,>(rows: Map<K, Shared[]>) => [...rows].map(([k, r]) => ({ k, r })).sort((a, b) => b.r.length - a.r.length), least = several ? 3 : 5;
@@ -166,8 +164,8 @@ function Together({ names, everyone, runs: all, friends, mode, season, link }: {
 
       {!several && <section className="panel xl:col-span-2">
         <h2>Manage {label}</h2>
-        <form action={rename} className="mt-4 flex flex-wrap items-end gap-2"><input type="hidden" name="mode" value={mode} /><input type="hidden" name="from" value={label} /><label className="flex flex-col gap-1.5 text-[0.8125rem] text-dim">Name<input key={label} name="to" defaultValue={label} maxLength={40} required className="field text-base" /></label><button className="field">Save name</button></form>
-        <ul className="mt-5 flex flex-wrap gap-2">{friends.filter((x) => x.friend === label).map((x) => <li key={`${x.name}-${x.realm}`}><form action={unstar} className="flex items-center gap-3 rounded-lg border border-line py-1.5 pr-1.5 pl-3"><input type="hidden" name="mode" value={mode} /><input type="hidden" name="friend" value={label} /><input type="hidden" name="name" value={x.name} /><input type="hidden" name="realm" value={x.realm} />{x.name}<button aria-label={`Remove ${x.name}`} className="rounded-md px-2 py-0.5 text-dim hover:bg-raised hover:text-ink">Remove</button></form></li>)}</ul>
+        <form action={rename} className="mt-4 flex flex-wrap items-end gap-2"><input type="hidden" name="season" value={seasonId} /><input type="hidden" name="mode" value={mode} /><input type="hidden" name="from" value={label} /><label className="flex flex-col gap-1.5 text-[0.8125rem] text-dim">Name<input key={label} name="to" defaultValue={label} maxLength={40} required className="field text-base" /></label><button className="field">Save name</button></form>
+        <ul className="mt-5 flex flex-wrap gap-2">{friends.filter((x) => x.friend === label).map((x) => <li key={`${x.name}-${x.realm}`}><form action={unstar} className="flex items-center gap-3 rounded-lg border border-line py-1.5 pr-1.5 pl-3"><input type="hidden" name="season" value={seasonId} /><input type="hidden" name="mode" value={mode} /><input type="hidden" name="friend" value={label} /><input type="hidden" name="name" value={x.name} /><input type="hidden" name="realm" value={x.realm} />{x.name}<button aria-label={`Remove ${x.name}`} className="rounded-md px-2 py-0.5 text-dim hover:bg-raised hover:text-ink">Remove</button></form></li>)}</ul>
         <p className="mt-4 text-[0.8125rem] text-dim">To add an alt, find the character at the top and choose “Alt of {label}”.</p>
       </section>}
     </div>

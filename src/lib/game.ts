@@ -1,9 +1,13 @@
-import seasons from '@data/seasons.json';
+import seasonData from '@data/seasons.json';
 import specs from '@data/specs.json';
 import type { Mode, Result } from './types';
 
-export { seasons };
-export const season = seasons[seasons.length - 1];
+export type Season = { id: string; name: string; start: string; keys: string; timers: Record<string, number>; raidInstances: number[] };
+export const seasons = seasonData as unknown as Season[];
+export const season: Season = seasons[seasons.length - 1];
+// The season tab lives in the URL. The newest one is the default, so it needs nothing there.
+export const parseSeason = (v: string | string[] | undefined): Season => seasons.find((s) => s.id === v) ?? season;
+export const inSeason = (s: Season) => (s === season ? '' : `&season=${s.id}`);
 
 type Spec = { className: string; name: string; role: string; cooldowns: Record<string, number>; resource: { name: string; aura?: string } | null; burst?: { aura: string }; kit?: string[]; spend?: { full: number; least: number; abilities: string[]; free: string[] }; selfHeal?: { ability: string }; defensives?: Record<string, unknown>; kick?: { ability: string } };
 const byId = specs as unknown as Record<string, Spec>;

@@ -9,7 +9,7 @@ import { requireLogin } from '@/lib/auth';
 import { packSize, type Pair, samePacks, share, sideOf, tells, whyHarder } from '@/lib/buttons';
 import { getRival, getRuns, listRuns } from '@/lib/db';
 import { clock, dayOf, one, pct, thousands } from '@/lib/format';
-import { specName, specOf } from '@/lib/game';
+import { inSeason, parseSeason, specName, specOf } from '@/lib/game';
 import { lessons, pullSize, type Lesson, type Pulls } from '@/lib/lessons';
 import { outdated } from '@/lib/rival';
 import { toonKey, toons } from '@/lib/stats';
@@ -24,20 +24,20 @@ type Params = Promise<Record<string, string | string[] | undefined>>;
 
 export default async function RivalPage({ searchParams }: { searchParams: Params }) {
   await requireLogin();
-  const q = await searchParams, runs = await listRuns('mplus');
-  if (!runs.length) return <Shell mode="mplus" page="rival" toons={[]}><Empty mode="mplus" /></Shell>;
+  const q = await searchParams, season = parseSeason(q.season), runs = await listRuns('mplus', season.id);
+  if (!runs.length) return <Shell mode="mplus" season={season} page="rival" toons={[]}><Empty mode="mplus" /></Shell>;
   const asked = runs.find((r) => r.id === q.run), people = toons(runs), toon = people.find((t) => t.key === (asked ? toonKey(asked) : q.toon)) ?? people[0];
   const timed = toon.runs.filter((r) => r.result === 'Timed'), pick = timed.find((r) => r.id === q.run) ?? timed[0];
   const [run] = pick ? await getRuns([pick.id]) : [], saved = run ? await getRival(run.id) : null, problem = saved?.notes?.problem as string | undefined;
 
   return (
-    <Shell mode="mplus" page="rival" toons={people} current={toon.key}>
+    <Shell mode="mplus" season={season} page="rival" toons={people} current={toon.key}>
       <h1>Your rival</h1>
       <p className="mt-1 max-w-2xl text-dim">Someone of your spec who timed the same key in about the same time, with similar gear, and did more damage.</p>
       {!run ? <section className="panel mt-5 max-w-xl"><p>No timed keys on this character yet.</p></section> : <>
         <div className="mt-5 mb-5 flex flex-wrap items-end gap-3">
           <AutoForm className="min-w-0 max-sm:w-full"><label className="flex flex-col gap-1.5 text-[0.8125rem] text-dim">Your key
-            <input type="hidden" name="toon" value={toon.key} />
+            <input type="hidden" name="toon" value={toon.key} /><input type="hidden" name="season" value={season.id} />
             <select key={run.id} name="run" defaultValue={run.id} className="field text-base">{timed.map((r) => <option key={r.id} value={r.id}>{r.activity} +{r.level}, {dayOf(r.started_at)}, {clock(r.seconds)}</option>)}</select></label></AutoForm>
           {wclReady() && run.timeline && <form action={search}><input type="hidden" name="run" value={run.id} /><Search label={!saved?.rival ? 'Find a rival' : !outdated(saved.rival, run) ? 'Find someone else' : 'Update this comparison'} /></form>}
         </div>
@@ -128,7 +128,7 @@ function Pack({ packs, chosen, run, rival }: { packs: Pair[]; chosen: number; ru
     <section className="panel" id="pack">
       <h2>Same pack, side by side</h2>
       <p className="mt-0.5 max-w-2xl text-dim">Pulls where you both fought the same enemies, their biggest leads first.</p>
-      <nav aria-label="Pulls" className="mt-4 flex gap-2 max-sm:-mx-1 max-sm:overflow-x-auto max-sm:px-1 max-sm:pb-2 sm:flex-wrap">{packs.map((p, i) => <Link key={i} href={`/rival?run=${encodeURIComponent(run.id)}&pull=${i}`} scroll={false} aria-current={i === chosen ? 'true' : undefined} className={`rounded-lg border px-3 py-1.5 transition-colors max-sm:shrink-0 ${i === chosen ? 'border-teal/50 bg-teal/12' : 'border-line hover:border-azure/60'}`}><span className="block font-medium">{p.name}</span><span className="block text-[0.8125rem] text-dim">{clock(Math.max(0, p.mine.from - 10))} in your key. {p.gap >= 0 ? `They did ${thousands(p.gap)} more` : `You did ${thousands(-p.gap)} more`}</span></Link>)}</nav>
+      <nav aria-label="Pulls" className="mt-4 flex gap-2 max-sm:-mx-1 max-sm:overflow-x-auto max-sm:px-1 max-sm:pb-2 sm:flex-wrap">{packs.map((p, i) => <Link key={i} href={`/rival?run=${encodeURIComponent(run.id)}&pull=${i}${inSeason(parseSeason(run.season))}`} scroll={false} aria-current={i === chosen ? 'true' : undefined} className={`rounded-lg border px-3 py-1.5 transition-colors max-sm:shrink-0 ${i === chosen ? 'border-teal/50 bg-teal/12' : 'border-line hover:border-azure/60'}`}><span className="block font-medium">{p.name}</span><span className="block text-[0.8125rem] text-dim">{clock(Math.max(0, p.mine.from - 10))} in your key. {p.gap >= 0 ? `They did ${thousands(p.gap)} more` : `You did ${thousands(-p.gap)} more`}</span></Link>)}</nav>
       <div className="mt-6 grid gap-x-12 gap-y-6 *:min-w-0 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
         <div>
           <p><span className="text-3xl font-semibold tracking-tight">{thousands(they.dps)}</span> <span className="text-dim">DPS to your</span> <span className="text-3xl font-semibold tracking-tight">{thousands(me.dps)}</span></p>

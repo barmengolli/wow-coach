@@ -7,7 +7,7 @@ import { Result, ToonMark } from '@/components/ui';
 import { requireLogin } from '@/lib/auth';
 import { getRuns, listRuns } from '@/lib/db';
 import { clock, dateTime, dayOf, one, pct, thousands } from '@/lib/format';
-import { levelName, parseMode, specName, specOf, won } from '@/lib/game';
+import { levelName, parseMode, parseSeason, specName, specOf, won } from '@/lib/game';
 import { known, review, toonKey, toons, type Known } from '@/lib/stats';
 import type { Death, Run, RunDetail } from '@/lib/types';
 
@@ -24,8 +24,8 @@ const SORTS: Record<string, [string, (a: Run, b: Run) => number]> = {
 
 export default async function Compare({ searchParams }: { searchParams: Search }) {
   await requireLogin();
-  const q = await searchParams, mode = parseMode(q.mode), raid = mode === 'raid', runs = await listRuns(mode);
-  if (!runs.length) return <Shell mode={mode} page="compare" toons={[]}><Empty mode={mode} /></Shell>;
+  const q = await searchParams, mode = parseMode(q.mode), season = parseSeason(q.season), raid = mode === 'raid', runs = await listRuns(mode, season.id);
+  if (!runs.length) return <Shell mode={mode} season={season} page="compare" toons={[]}><Empty mode={mode} /></Shell>;
 
   const activities = [...new Set(runs.map((r) => r.activity))].sort(), activity = activities.includes(text(q.activity)) ? text(q.activity) : runs[0].activity;
   const here = runs.filter((r) => r.activity === activity), levels = [...new Set(here.map((r) => r.level))].sort((a, b) => b - a), level = levels.includes(Number(q.level)) ? Number(q.level) : 0;
@@ -42,14 +42,14 @@ export default async function Compare({ searchParams }: { searchParams: Search }
     const pick = { a: a?.id ?? '', b: b?.id ?? '' }, other = slot === 'a' ? 'b' : 'a';
     if (pick[other] === id) pick[other] = pick[slot];
     pick[slot] = id;
-    return `/compare?${new URLSearchParams({ mode, activity, level: level ? String(level) : '', toon, sort, ...pick })}`;
+    return `/compare?${new URLSearchParams({ mode, season: season.id, activity, level: level ? String(level) : '', toon, sort, ...pick })}`;
   };
 
   return (
-    <Shell mode={mode} page="compare" toons={people} current={toon || undefined}>
+    <Shell mode={mode} season={season} page="compare" toons={people} current={toon || undefined}>
       <h1>Compare {raid ? 'pulls' : 'keys'}</h1>
       <AutoForm className="mt-5 mb-5 grid grid-cols-2 gap-3 sm:flex sm:flex-wrap [&_label]:flex [&_label]:min-w-0 [&_label]:flex-col [&_label]:gap-1.5 [&_label]:text-[0.8125rem] [&_label]:text-dim">
-        <input type="hidden" name="mode" value={mode} />
+        <input type="hidden" name="mode" value={mode} /><input type="hidden" name="season" value={season.id} />
         <label>{raid ? 'Boss' : 'Dungeon'}<select key={activity} name="activity" defaultValue={activity} className="field text-base">{activities.map((x) => <option key={x}>{x}</option>)}</select></label>
         <label>{raid ? 'Difficulty' : 'Level'}<select key={`${activity}-${level}`} name="level" defaultValue={level || ''} className="field text-base"><option value="">All</option>{levels.map((l) => <option key={l} value={l}>{levelName(mode, l)}</option>)}</select></label>
         <label>Character<select key={toon} name="toon" defaultValue={toon} className="field text-base"><option value="">All</option>{people.map((t) => <option key={t.key} value={t.key}>{t.character}, {specName(t.specId)}</option>)}</select></label>

@@ -6,7 +6,7 @@ import { Delta, Icon, Meter, Result, Spark, ToonMark } from '@/components/ui';
 import { requireLogin } from '@/lib/auth';
 import { listRuns } from '@/lib/db';
 import { clock, dateTime, one, pct, thousands, two, whole } from '@/lib/format';
-import { DIFFICULTY, levelName, parseMode, specName, specOf } from '@/lib/game';
+import { DIFFICULTY, levelName, inSeason, parseMode, parseSeason, specName, specOf } from '@/lib/game';
 import { byActivity, cooldownUse, deathReview, focus, history, killers, numbers, toons, trend, type Numbers } from '@/lib/stats';
 
 export const dynamic = 'force-dynamic';
@@ -15,13 +15,13 @@ type Metric = { label: string; key: keyof Numbers; show: (x: number | null) => s
 
 export default async function Overview({ searchParams }: { searchParams: Search }) {
   await requireLogin();
-  const q = await searchParams, mode = parseMode(q.mode), raid = mode === 'raid', everyone = await listRuns(mode), all = toons(everyone);
-  if (!all.length) return <Shell mode={mode} page="overview" toons={[]}><Empty mode={mode} /></Shell>;
+  const q = await searchParams, mode = parseMode(q.mode), season = parseSeason(q.season), raid = mode === 'raid', everyone = await listRuns(mode, season.id), all = toons(everyone);
+  if (!all.length) return <Shell mode={mode} season={season} page="overview" toons={[]}><Empty mode={mode} /></Shell>;
 
   const toon = all.find((t) => t.key === q.toon) ?? all[0], { runs } = toon, spec = specOf(toon.specId), run = raid ? 'pull' : 'key';
   const n = numbers(runs), change = trend(runs), activities = byActivity(runs), causes = killers(runs, everyone), cds = cooldownUse(runs), tips = focus(runs, everyone, raid), falls = deathReview(runs, everyone);
   const rated = all.filter((t) => t.character === toon.character).flatMap((t) => t.runs).filter((r) => r.rating).sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
-  const compare = (activity: string) => `/compare?mode=${mode}&activity=${encodeURIComponent(activity)}&toon=${encodeURIComponent(toon.key)}`;
+  const compare = (activity: string) => `/compare?mode=${mode}${inSeason(season)}&activity=${encodeURIComponent(activity)}&toon=${encodeURIComponent(toon.key)}`;
   const killed = activities.filter((a) => a.wins).length, best = Math.max(0, ...runs.filter((r) => r.result === 'Kill').map((r) => (r.level === 17 ? 13 : r.level)));
 
   const metrics = ([
@@ -39,7 +39,7 @@ export default async function Overview({ searchParams }: { searchParams: Search 
   ] as Metric[]).filter((m) => n[m.key] != null);
 
   return (
-    <Shell mode={mode} page="overview" toons={all} current={toon.key}>
+    <Shell mode={mode} season={season} page="overview" toons={all} current={toon.key}>
       <header className="mb-6 flex items-center gap-4">
         <ToonMark specId={toon.specId} size="size-13 text-lg" />
         <div><h1>{toon.character}</h1><p className="text-dim">{specName(toon.specId)}, {runs.length} {runs.length === 1 ? run : `${run}s`} this season</p></div>
@@ -115,7 +115,7 @@ export default async function Overview({ searchParams }: { searchParams: Search 
           <h2 className="mb-3">Recent {run}s</h2>
           <div className="overflow-x-auto"><table className="table">
             <thead><tr><th>{raid ? 'Boss' : 'Dungeon'}</th><th>{raid ? 'Difficulty' : 'Level'}</th><th className="left">Result</th><th>Length</th><th>Your deaths</th><th>Teammates</th><th>Started</th></tr></thead>
-            <tbody>{runs.slice(0, 12).map((r) => <tr key={r.id}><td className="font-medium">{!raid && r.result === 'Timed' ? <Link href={`/rival?run=${encodeURIComponent(r.id)}`} className="hover:text-teal">{r.activity}</Link> : r.activity}</td><td>{levelName(mode, r.level)}</td><td className="left"><Result result={r.result} /></td><td>{clock(r.seconds)}</td><td>{r.deaths}</td><td>{r.group_deaths}</td><td className="text-dim">{dateTime(r.started_at)}</td></tr>)}</tbody>
+            <tbody>{runs.slice(0, 12).map((r) => <tr key={r.id}><td className="font-medium">{!raid && r.result === 'Timed' ? <Link href={`/rival?run=${encodeURIComponent(r.id)}${inSeason(season)}`} className="hover:text-teal">{r.activity}</Link> : r.activity}</td><td>{levelName(mode, r.level)}</td><td className="left"><Result result={r.result} /></td><td>{clock(r.seconds)}</td><td>{r.deaths}</td><td>{r.group_deaths}</td><td className="text-dim">{dateTime(r.started_at)}</td></tr>)}</tbody>
           </table></div>
         </section>
       </div>

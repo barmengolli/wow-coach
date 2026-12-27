@@ -1,6 +1,6 @@
 import 'server-only';
 import { add, buttonLog, coach, enemyTimeline, gearLevel, isItem, NOT_PRESSED, PETS, plainName, POTIONS, pressesOf } from '@uploader/coach.mjs';
-import { season, specOf } from './game';
+import { parseSeason, specOf } from './game';
 import { getRival, saveRival } from './db';
 import type { Rival, RunDetail } from './types';
 import { wcl } from './wcl';
@@ -37,7 +37,7 @@ export async function findRival(run: RunDetail) {
 }
 
 async function candidates(run: RunDetail, notes: Record<string, unknown>): Promise<Pick[]> {
-  const spec = specOf(run.spec_id), limit = (season.timers as Record<string, number>)[run.activity] * 60;
+  const spec = specOf(run.spec_id), limit = parseSeason(run.season).timers[run.activity] * 60;
   const zones = (await wcl('{ worldData { zones { id name brackets { min } encounters { id name } } } }')).worldData.zones as any[];
   const zone = zones.filter((z) => z.encounters?.some((e: any) => e.name === run.activity)).sort((a, b) => Number(/mythic\+/i.test(b.name)) - Number(/mythic\+/i.test(a.name)) || b.id - a.id)[0];
   if (!zone) throw new Error(`Warcraft Logs has no rankings for ${run.activity}.`);

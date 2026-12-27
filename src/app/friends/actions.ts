@@ -2,10 +2,10 @@
 import { redirect } from 'next/navigation';
 import { requireLogin } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { parseMode } from '@/lib/game';
+import { inSeason, parseMode, parseSeason } from '@/lib/game';
 
 const text = (form: FormData, key: string, most = 40) => String(form.get(key) ?? '').trim().slice(0, most);
-const back = (form: FormData, friend?: string): never => redirect(`/friends?mode=${parseMode(text(form, 'mode'))}${friend ? `&friend=${encodeURIComponent(friend)}` : ''}`);
+const back = (form: FormData, friend?: string): never => redirect(`/friends?mode=${parseMode(text(form, 'mode'))}${inSeason(parseSeason(text(form, 'season')))}${friend ? `&friend=${encodeURIComponent(friend)}` : ''}`);
 const check = (error: { message: string } | null) => { if (error) throw new Error(`Couldn't save your friends: ${error.message}`); };
 
 // A new friend starts with this character's name. An alt gets the name of the friend it belongs to.

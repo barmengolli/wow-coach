@@ -1,6 +1,5 @@
 import 'server-only';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { season } from './game';
 import type { Friend, GroupRun, Mode, Rival, Run, RunDetail } from './types';
 
 export const REQUIRED = ['SUPABASE_URL', 'SUPABASE_SECRET_KEY', 'APP_PASSWORD', 'UPLOAD_TOKEN'] as const;
@@ -13,7 +12,7 @@ const LIST = 'id,mode,season,started_at,character,spec_id,activity,level,result,
 const PAGE = 1000; // Supabase returns at most this many rows per request
 
 export const listGroupRuns = (mode: Mode, seasonId: string) => listRuns(mode, seasonId, `${LIST},party`) as Promise<GroupRun[]>;
-export async function listRuns(mode: Mode, seasonId = season.id, columns = LIST): Promise<Run[]> {
+export async function listRuns(mode: Mode, seasonId: string, columns = LIST): Promise<Run[]> {
   const rows: Run[] = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await db().from('runs').select(columns).eq('season', seasonId).eq('mode', mode).order('started_at', { ascending: false }).order('id').range(from, from + PAGE - 1);

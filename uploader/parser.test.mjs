@@ -98,3 +98,8 @@ test('every press knows its stacks, enemies and damage, and hits group into pull
   assert.deepEqual(press.slice(2), [0, 1, 2]); // hits more than 1.2 seconds later aren't this press
   assert.deepEqual(b.moments, { Ascendance: [[10, 25]] }); assert.equal(b.pulls.length, 1); assert.equal(b.pulls[0].amount, 10); assert.ok(isItem('Some Trinket', SPECS[263]) && !isItem('Stormstrike', SPECS[263]) && !isItem('Liquid Luster', SPECS[263]));
 });
+test('a raid after a key you walked out of still counts', async () => {
+  const boss = (s) => [`${at(s)}  ENCOUNTER_START,3492,"Ula'tek",15,20,3004`, cast(s + 1, 'Zap'), hit(s + 1), `${at(s + 60)}  ENCOUNTER_END,3492,"Ula'tek",15,20,1,60000`];
+  const out = await run([`${at(0)}  CHALLENGE_MODE_START,"Murder Row",2813,587,14,[]`, info(0), cast(1, 'Zap'), hit(1), hit(150), ...boss(600)]);
+  assert.deepEqual(out.map((r) => [r.mode, r.result, r.bosses.length]), [['mplus', 'Not finished', 0], ['raid', 'Kill', 0]]);
+});

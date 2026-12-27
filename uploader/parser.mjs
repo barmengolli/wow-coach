@@ -6,7 +6,7 @@ import { add, buttonLog, coach, enemyTimeline, gearLevel, NOT_PRESSED, PETS, pla
 const load = (name) => JSON.parse(readFileSync(new URL(`../data/${name}.json`, import.meta.url), 'utf8'));
 export const SEASONS = load('seasons');
 export const SPECS = load('specs');
-export const VERSION = 7; // raise this when the summary changes, and the uploader reads every log again
+export const VERSION = 8; // raise this when the summary changes, and the uploader reads every log again
 
 
 
@@ -179,8 +179,9 @@ export async function* readLog(path) {
       close(); return;
     }
     if (ev === 'ENCOUNTER_START') {
-      if (r?.mode === 'mplus') return;
-      r = null; const f = split(), t = at(), level = Number(f[3]);
+      const f = split(), t = at(), level = Number(f[3]);
+      if (r?.mode === 'mplus') { if (f[5] === r.instance) return; close(); } // a boss somewhere else: you left the key without ending it
+      r = null;
       if (RAID_DIFFICULTIES.has(level) && seasonAt(t)?.raidInstances.includes(Number(f[5]))) { r = begin('raid', t, { names, activity: f[2], instance: f[5], level }); inside = true; }
       return;
     }

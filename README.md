@@ -43,7 +43,7 @@ Register-ScheduledTask -TaskName "WoW Coach" -Action $action -Trigger $when
 
 ## When something changes
 
-- **New season:** add it to the end of `data/seasons.json` with its start date, dungeon timers and raid instance IDs.
+- **New season:** add it to the end of `data/seasons.json` with its start date, the day keys opened (`keys`), dungeon timers and raid instance IDs. It gets its own tab, and `sync.cmd` picks up its logs by itself.
 - **A patch changes a cooldown, or you play a new spec:** edit `data/specs.json`. Specs without cooldowns listed still get everything else.
 - **New upload token:** `sync.cmd` asks for it and reads every log again, because the scrambled names depend on it.
 - **Either file changed:** raise `VERSION` in `uploader/parser.mjs`. `sync.cmd` gets the change and reads every log again by itself.
