@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { gearLevel } from './coach.mjs';
 import { fields, readLog, timeOf } from './parser.mjs';
+import { codeOf, scramble } from './party.mjs';
 
 const ME = 'Player-1-A,"Testy-Realm-US",0x511,0x80000000', PAL = 'Player-1-B,"Other-Realm-US",0x512,0x80000000', MOB = 'Creature-0-1,"Mob, the Big",0xa48,0x80000000';
 const at = (s) => { const m = Math.floor(s / 60); return `12/24/2026 14:${String(m).padStart(2, '0')}:${(s % 60).toFixed(3).padStart(6, '0')}-7`; };
@@ -25,7 +26,6 @@ test('a finished key', async () => {
   const [r, ...more] = await run(lines);
   assert.equal(more.length, 0); assert.equal(r.character, 'Testy'); assert.equal(r.result, 'Timed'); assert.equal(r.spec_id, 263); assert.equal(r.rating, 3157);
   assert.equal(r.resource_wasted, 50); assert.equal(r.active, 100); assert.equal(r.group_deaths, 1); assert.deepEqual(r.cooldowns, [{ ability: 'Ascendance', used: 1, possible: 2 }]);
-  assert.ok(!JSON.stringify(r).includes('Other'), 'no other player is named');
 });
 test('a key over the timer', async () => {
   const [r] = await run([`${at(0)}  CHALLENGE_MODE_START,"Murder Row",2813,587,14,[]`, cast(1, 'Zap'), hit(1), `${at(2100)}  CHALLENGE_MODE_END,2813,1,14,2100000,300,3000`]);
@@ -84,4 +84,11 @@ test('casts the group stopped are remembered, and whether your interrupt was rea
   const starts = (s, spell) => `${at(s)}  SPELL_CAST_START,${MOB},0000000000000000,nil,0x80000000,0x80000000,7,"${spell}",0x1`, die = (s) => `${at(s)}  UNIT_DIED,0000,nil,0x80000000,0x80000000,${ME},0`;
   const [r] = await key([`${at(5)}  SPELL_INTERRUPT,${ME},${MOB},57994,"Wind Shear",0x8,7,"Smash",4`, cast(20, 'Wind Shear'), starts(25, 'Smash'), ouch(27, 1000, 0), die(27), starts(60, 'Smash'), ouch(62, 1000, 0), die(62)]);
   assert.deepEqual(r.coach.stopped, ['Smash']); assert.deepEqual(r.death_log.map((d) => d.kick_ready), [false, true]);
+});
+test('the group is remembered, a pet\'s interrupt is its owner\'s, and names are scrambled before sending', async () => {
+  const PET = 'Pet-0-1,"Rex",0x1112,0x80000000', other = info(0).replace('Player-1-A', 'Player-1-B').replace(',263,[', ',266,['), says = (who, spell) => `SPELL_CAST_SUCCESS,${who},${MOB},1,"${spell}",0x8`;
+  const [r] = await key([other, cast(1, 'Zap'), `${at(2)}  ${says(PAL, 'Bolt')}`, `${at(3)}  ${says(PET, 'Spell Lock')},Pet-0-1,Player-1-B`, `${at(3)}  SPELL_INTERRUPT,${PET},${MOB},19647,"Spell Lock",0x20,7,"Smash",4`, `${at(9)}  UNIT_DIED,0000,nil,0x80000000,0x80000000,${PAL},0`]);
+  assert.deepEqual(r.party, [{ guid: 'Player-1-B', name: 'Other', realm: 'Realm', spec_id: 266, deaths: 1, kicks: 1 }]); assert.equal(r.kicks, 0);
+  const sent = scramble(r.party, 'token'), text = JSON.stringify({ ...r, party: sent });
+  assert.ok(!text.includes('Other') && !text.includes('Player-1-B'), 'no other player is named'); assert.equal(sent[0].n, codeOf('oTHER', 'token')); assert.notEqual(sent[0].n, codeOf('Other', 'another'));
 });

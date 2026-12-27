@@ -15,5 +15,6 @@ Personal app for one player. Keep it small: Benjamin wants to spend his time rea
 - Season page: every character together, from `src/lib/season.ts`. Raw timed rates mislead because roles and characters play different key levels, so `fair()` compares with his own average on the same levels, and `findings()` only says what is too big to be luck. Keep it that way: at the same levels his role barely matters for timing, though the raw rates say otherwise. A new season is compared with the same number of days of the last one.
 - Pages are server components. State lives in the URL.
 - Every page calls `requireLogin()`. The database is reached only from the server, with the secret key.
-- Never store or send another player's name.
+- Friends page: `runs.party` holds everyone in each group as codes made from their name and character ID with the upload token (`uploader/party.mjs`), so an exact name can be found and nobody else can be read. `src/lib/friends.ts` matches them to the `friends` table. One friend is every row with the same `friend` value. Friends get stats only, no coaching: Benjamin asked for that.
+- Never store or send another player's name. The one exception is a character he starred, in `friends`.
 - Look: modern SaaS in deep navy. Teal is the app's color and means good, blue is supporting data, amber is late, coral is bad. Class colors only identify a character. Tokens are in `src/app/globals.css`.

@@ -3,7 +3,7 @@ import { toonKey } from './stats';
 import type { Run } from './types';
 
 const sum = (rows: Run[], pick: (r: Run) => number) => rows.reduce((n, r) => n + pick(r), 0);
-const rate = (rows: Run[]) => (rows.length ? (100 * rows.filter((r) => won(r.result)).length) / rows.length : 0);
+export const rate = (rows: Run[]) => (rows.length ? (100 * rows.filter((r) => won(r.result)).length) / rows.length : 0);
 const hours = (rows: Run[]) => sum(rows, (r) => r.seconds) / 3600;
 
 export const totals = (rows: Run[]) => ({
@@ -28,6 +28,16 @@ export function fair(all: Run[]) {
       perHour: deaths / (hours(rows) || 1), dying: due ? deaths / due : 1, dyingLuck: due ? (deaths - due) / Math.sqrt(due) : 0, // 1.5 means half again as many deaths as your average
     };
   };
+}
+// Two sets of your keys on the same key levels: how many more out of 100 the first set timed, and how sure that is.
+export function against(a: Run[], b: Run[]) {
+  let weight = 0, gap = 0, spread = 0;
+  for (const i of BANDS.keys()) {
+    const x = a.filter((r) => bandOf(r.level) === i), y = b.filter((r) => bandOf(r.level) === i); if (!x.length || !y.length) continue;
+    const w = (x.length * y.length) / (x.length + y.length), p = rate([...x, ...y]) / 100;
+    weight += w; gap += (w * (rate(x) - rate(y))) / 100; spread += w * p * (1 - p);
+  }
+  return { points: weight ? (100 * gap) / weight : 0, luck: spread ? gap / Math.sqrt(spread) : 0 };
 }
 export type Fair = ReturnType<ReturnType<typeof fair>>;
 

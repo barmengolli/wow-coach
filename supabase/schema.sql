@@ -37,6 +37,7 @@ create table if not exists public.runs (
 alter table public.runs add column if not exists coach jsonb;
 alter table public.runs add column if not exists damage jsonb; -- damage by ability
 alter table public.runs add column if not exists timeline jsonb; -- enemies hit and damage, every 5 seconds
+alter table public.runs add column if not exists party jsonb; -- who else was there: scrambled codes, spec, deaths, interrupts
 create index if not exists runs_season_mode_started on public.runs (season, mode, started_at desc);
 
 -- Numbers from similar players, filled by the Warcraft Logs step.
@@ -61,9 +62,18 @@ create table if not exists public.rivals (
   updated_at timestamptz not null default now()
 );
 
+-- Your friends' characters. The only other players whose names are kept, because you starred them.
+create table if not exists public.friends (
+  name text not null,
+  realm text not null,
+  friend text not null,               -- the same for all of one person's characters
+  primary key (name, realm)
+);
+
 -- Only the site's server can read or write. The public keys get nothing.
 alter table public.runs enable row level security;
 alter table public.benchmarks enable row level security;
 alter table public.rivals enable row level security;
-revoke all on public.runs, public.benchmarks, public.rivals from anon, authenticated;
-grant select, insert, update, delete on public.runs, public.benchmarks, public.rivals to service_role;
+alter table public.friends enable row level security;
+revoke all on public.runs, public.benchmarks, public.rivals, public.friends from anon, authenticated;
+grant select, insert, update, delete on public.runs, public.benchmarks, public.rivals, public.friends to service_role;

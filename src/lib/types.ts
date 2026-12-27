@@ -29,6 +29,10 @@ export type Run = {
   cooldowns: { ability: string; used: number; possible: number }[];
   coach: Coach | null;
 };
+// Someone else in the group. g and n are codes for the character and the name, see uploader/party.mjs.
+export type Member = { g: string; n: string; realm: string; spec_id: number; deaths: number; kicks: number };
+export type GroupRun = Run & { party: Member[] | null };
+export type Friend = { name: string; realm: string; friend: string };
 export type Damage = { what: string; amount: number; ids?: number[] };
 // One number per 5 seconds: enemies hit, and damage in thousands. Marks are when the burst cooldown was pressed.
 export type Timeline = { enemies: number[]; damage: number[]; marks: number[] };

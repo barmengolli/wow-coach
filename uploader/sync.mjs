@@ -5,6 +5,7 @@
 import { createInterface } from 'node:readline/promises';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { codeOf, scramble } from './party.mjs';
 import { readLog, SEASONS, VERSION } from './parser.mjs';
 
 const here = import.meta.dirname, CONFIG = path.join(here, 'config.json'), STATE = path.join(here, 'state.json');
@@ -80,8 +81,9 @@ async function send(config, runs) {
 
 const config = await settings();
 if (!existsSync(config.logs)) { console.error(`Can't find ${config.logs}. Fix "logs" in uploader/config.json.`); process.exit(1); }
-const before = readJson(STATE, {}), state = all || before.version !== VERSION ? { version: VERSION } : before;
-if (before.version !== VERSION && Object.keys(before).length) console.log('The log reader has learned something new, so every log is read once more.');
+// A new upload token makes new codes for your group, so that means reading everything again too.
+const before = readJson(STATE, {}), token = config.token ? codeOf('token', config.token) : before.token, fresh = before.version !== VERSION || before.token !== token, state = all || fresh ? { version: VERSION, token } : before;
+if (fresh && Object.keys(before).length) console.log('The log reader has learned something new, so every log is read once more.');
 const todo = findLogs(config.logs).filter(([key, f]) => state[key] !== f.size);
 console.log(todo.length ? `${todo.length} new or changed logs.` : 'Nothing new.');
 
@@ -90,7 +92,7 @@ for (const [n, [key, file]] of todo.entries()) {
   try {
     const runs = []; for await (const run of readLog(file.full)) runs.push(run);
     if (dry) for (const r of runs) console.log(`  ${r.started_at.slice(0, 16)}  ${r.character}  ${r.activity} ${r.mode === 'mplus' ? '+' : 'difficulty '}${r.level}  ${r.result}`);
-    else { await send(config, runs); state[key] = file.size; writeFileSync(STATE, JSON.stringify(state)); }
+    else { await send(config, runs.map((r) => ({ ...r, party: scramble(r.party, config.token) }))); state[key] = file.size; writeFileSync(STATE, JSON.stringify(state)); }
     sent += runs.length; console.log(`${n + 1}/${todo.length}  ${path.basename(file.full)}  ${runs.length} runs`);
   } catch (e) {
     failed++; console.error(`${n + 1}/${todo.length}  ${path.basename(file.full)}  failed: ${e.message}`);

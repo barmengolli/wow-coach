@@ -5,12 +5,12 @@ import type { Toon } from '@/lib/stats';
 import type { Mode } from '@/lib/types';
 import { Icon, Logo, ToonMark } from './ui';
 
-type Props = { mode: Mode; page: 'season' | 'overview' | 'compare' | 'rival'; toons: Toon[]; current?: string; children: React.ReactNode };
-const PAGES = [['season', '/season', 'Season'], ['overview', '/', 'Character'], ['compare', '/compare', 'Compare'], ['rival', '/rival', 'Rival']] as const;
+type Props = { mode: Mode; page: 'season' | 'overview' | 'compare' | 'rival' | 'friends'; toons: Toon[]; current?: string; children: React.ReactNode };
+const PAGES = [['season', '/season', 'Season'], ['overview', '/', 'Character'], ['compare', '/compare', 'Compare'], ['rival', '/rival', 'Rival'], ['friends', '/friends', 'Friends']] as const;
 const ROLES = [['Healer', 'Healers'], ['Tank', 'Tanks'], ['DPS', 'DPS']] as const;
 
 export function Shell({ mode, page, toons, current, children }: Props) {
-  const here = page === 'overview' || page === 'season' ? '/' : `/${page}`, keep = current ? `&toon=${encodeURIComponent(current)}` : '';
+  const here = page === 'overview' || page === 'season' || page === 'friends' ? '/' : `/${page}`, keep = current ? `&toon=${encodeURIComponent(current)}` : '';
   return (
     <div className="lg:grid lg:min-h-dvh lg:grid-cols-[17rem_minmax(0,1fr)]">
       <aside className="border-line bg-rail max-lg:border-b lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col lg:border-r">
@@ -22,10 +22,10 @@ export function Shell({ mode, page, toons, current, children }: Props) {
         <div className="flex flex-wrap items-center gap-3 px-4 py-4 lg:block lg:space-y-5 lg:px-3 lg:pt-6">
           <nav aria-label="What to show" className="grid grid-cols-2 rounded-lg bg-abyss p-1 text-center max-lg:w-full lg:mx-2">
             {([['mplus', 'Mythic+'], ['raid', 'Raid']] as const).map(([m, label]) => (
-              <Link key={m} href={`${m === 'raid' && page === 'rival' ? '/' : here}?mode=${m}${keep}`} aria-current={mode === m ? 'true' : undefined} className={`rounded-md px-3 py-1.5 font-medium transition-colors ${mode === m ? 'bg-raised text-ink' : 'text-dim hover:text-ink'}`}>{label}</Link>
+              <Link key={m} href={`${page === 'friends' ? '/friends' : m === 'raid' && page === 'rival' ? '/' : here}?mode=${m}${keep}`} aria-current={mode === m ? 'true' : undefined} className={`rounded-md px-3 py-1.5 font-medium transition-colors ${mode === m ? 'bg-raised text-ink' : 'text-dim hover:text-ink'}`}>{label}</Link>
             ))}
           </nav>
-          <nav aria-label="Pages" className="flex gap-1 max-lg:w-full max-lg:*:flex-1 max-lg:*:justify-center max-lg:*:gap-2 max-lg:*:px-2 lg:flex-col">
+          <nav aria-label="Pages" className="flex gap-1 max-lg:w-full max-lg:*:flex-1 max-lg:*:justify-center max-lg:*:gap-2 max-lg:*:px-2 max-sm:gap-0 max-sm:text-[0.875rem] max-sm:*:px-1.5 lg:flex-col">
             {PAGES.filter(([id]) => mode === 'mplus' || (id !== 'rival' && id !== 'season')).map(([id, path, label]) => (
               <Link key={id} href={`${path}?mode=${mode}${keep}`} aria-current={page === id ? 'page' : undefined} className={`flex items-center gap-3 rounded-lg px-3 py-2 font-medium transition-colors ${page === id ? 'bg-teal/12 text-teal' : 'text-dim hover:bg-raised/50 hover:text-ink'}`}><Icon name={id} className="size-4.5 max-sm:hidden" />{label}</Link>
             ))}

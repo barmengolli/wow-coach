@@ -6,6 +6,10 @@ const NUMBER = ['spec_id', 'level', 'seconds', 'dps', 'cd_used', 'cd_possible', 
 const MAYBE_NUMBER = ['rating', 'score', 'active', 'resource_wasted', 'overheal'] as const;
 const LIST = ['death_log', 'cooldowns', 'casts', 'bosses'] as const;
 
+// Codes only: a readable name can't get in here.
+const CODE = /^[\w-]{16}$/;
+const member = (m: Record<string, unknown>) => CODE.test(String(m?.g)) && CODE.test(String(m.n)) && typeof m.realm === 'string' && m.realm.length < 60 && [m.spec_id, m.deaths, m.kicks].every(Number.isFinite) ? { g: m.g, n: m.n, realm: m.realm, spec_id: m.spec_id, deaths: m.deaths, kicks: m.kicks } : null;
+
 // Copies known fields only, so a changed uploader can't write anything unexpected.
 function clean(input: unknown) {
   if (!input || typeof input !== 'object') return null;
@@ -17,7 +21,9 @@ function clean(input: unknown) {
   if (row.coach != null && (typeof row.coach !== 'object' || JSON.stringify(row.coach).length > 5000)) return null;
   if (row.damage != null && (!Array.isArray(row.damage) || row.damage.length > 40)) return null;
   if (row.timeline != null && (typeof row.timeline !== 'object' || JSON.stringify(row.timeline).length > 20000)) return null;
-  out.timeline = row.timeline ?? null; out.coach = row.coach ?? null; out.damage = row.damage ?? null;
+  const party = row.party == null ? null : Array.isArray(row.party) && row.party.length <= 40 ? row.party.map(member) : [null];
+  if (party?.includes(null)) return null;
+  out.party = party; out.timeline = row.timeline ?? null; out.coach = row.coach ?? null; out.damage = row.damage ?? null;
   return out;
 }
 

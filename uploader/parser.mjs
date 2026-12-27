@@ -1,12 +1,12 @@
 // Reads one World of Warcraft combat log and yields a summary per Mythic+ key and per raid pull.
-// Only the log owner's numbers are kept. No other player's name leaves this file.
+// Only the log owner is summarised. `party` says who else was there, and sync.mjs scrambles those names before anything is sent.
 import { createReadStream, readFileSync } from 'node:fs';
 import { add, coach, enemyTimeline, gearLevel, NOT_PRESSED, PETS, plainName, pressesOf, round, top } from './coach.mjs';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`../data/${name}.json`, import.meta.url), 'utf8'));
 export const SEASONS = load('seasons');
 export const SPECS = load('specs');
-export const VERSION = 5; // raise this when the summary changes, and the uploader reads every log again
+export const VERSION = 6; // raise this when the summary changes, and the uploader reads every log again
 
 // Buffs worth following: each spec's burst window and the buff that makes its self-heal strong.
 const WATCHED = new Set(Object.values(SPECS).flatMap((s) => [s.burst?.aura, s.selfHeal?.ready]).filter(Boolean));
@@ -52,12 +52,12 @@ function itemLevel(line) {
 const seasonAt = (ms) => SEASONS.filter((s) => Date.parse(s.start) - 864e5 <= ms).at(-1) ?? null;
 
 function begin(mode, t, info) {
-  return { mode, t0: t, last: t, ...info, end: null, damage: 0, healing: 0, overhealing: 0, kicks: 0, who: new Map(), specs: new Map(), itemLevels: new Map(), damageBy: new Map(), timeline: enemyTimeline(), deaths: [], others: [], hits: [], fighting: new Set(), presses: [], casts: new Map(), castTimes: new Map(), gained: new Map(), lost: new Map(), aura: { stack: 0, paired: false, gained: 0, wasted: 0, before: 0, droppedAt: 0 }, log: [], buffs: new Map(), bosses: [], tanksDown: new Map(), stopped: new Set(), castBegan: new Map() };
+  return { mode, t0: t, last: t, ...info, end: null, damage: 0, healing: 0, overhealing: 0, kicks: 0, who: new Map(), specs: new Map(), itemLevels: new Map(), damageBy: new Map(), timeline: enemyTimeline(), deaths: [], others: [], hits: [], fighting: new Set(), presses: [], casts: new Map(), castTimes: new Map(), gained: new Map(), lost: new Map(), aura: { stack: 0, paired: false, gained: 0, wasted: 0, before: 0, droppedAt: 0 }, log: [], buffs: new Map(), bosses: [], tanksDown: new Map(), stopped: new Set(), castBegan: new Map(), owners: new Map(), party: new Map() };
 }
 
 function finish(r, season) {
   if (!r.who.size) return null;
-  const guid = top(r.who, 1)[0][0], name = r.names.get(guid), specId = r.specs.get(guid) ?? 0;
+  const guid = top(r.who, 1)[0][0], name = r.names.get(guid).split('-')[0], specId = r.specs.get(guid) ?? 0;
   const spec = SPECS[specId] ?? { role: 'DPS', cooldowns: {}, resource: null };
   const seconds = r.end ? r.end.seconds : round((r.last - r.t0) / 1000);
   if (seconds < (r.mode === 'mplus' && !r.end ? 120 : 10)) return null;
@@ -114,9 +114,12 @@ function finish(r, season) {
     death_log: r.deaths.map((d) => ({ second: Math.round((d.t - r.t0) / 1000), cause: d.cause, after_other: d.afterOther, ...deathDetail(d, r, spec) })),
     cooldowns, casts: top(r.casts, 20).filter(([, n]) => n > 1).map(([ability, n]) => ({ ability, casts: n, per_minute: round(n / Math.max(combat / 60, 0.1), 2) })), bosses: r.bosses, coach: { ...coach({ log: r.log, buffs: r.buffs, end: r.last / 1000, casts: r.casts }, spec), item_level: r.itemLevels.get(guid) ?? null, stopped: [...r.stopped] },
     damage: [...r.damageBy].map(([what, d]) => ({ what, ids: [...d.ids], amount: Math.round(d.amount) })).sort((a, b) => b.amount - a.amount).slice(0, 30),
+    party: [...r.specs].filter(([g]) => g !== guid && r.names.has(g)).map(([g, spec_id]) => { const [name, realm = ''] = r.names.get(g).split('-'), p = tally(r, g); return { guid: g, name, realm, spec_id, deaths: p.deaths, kicks: p.kicks }; }),
     timeline: r.timeline.done(seconds, spec.burst ? pressesOf((r.castTimes.get(spec.burst.aura) ?? []).map((t) => (t - r.t0) / 1000)) : []),
   };
 }
+
+const tally = (r, guid) => r.party.get(guid) ?? r.party.set(guid, { deaths: 0, kicks: 0 }).get(guid);
 
 // Was your interrupt ready when the cast that killed you began?
 function kickReady(d, r, spec) {
@@ -194,14 +197,19 @@ export async function* readLog(path) {
       // Seconds since the last tank died, if none is standing. Not counted when you are the tank.
       const tankDown = tanks.length && !tanks.includes(f[5]) && tanks.every((g) => r.tanksDown.has(g)) ? (t - Math.max(...r.tanksDown.values())) / 1000 : null;
       if (Number(f[7]) & MINE) r.deaths.push({ t, tankDown, castBegan: new Map(r.castBegan), hits: r.hits.slice(), cause: r.hits.filter((h) => t - h.t <= 6000).at(-1)?.what ?? 'Unknown', afterOther: r.others.some((o) => t - o >= 0 && t - o <= 15e3) });
-      else r.others.push(t);
+      else { r.others.push(t); tally(r, f[5]).deaths++; }
       return;
     }
     if (ev === 'COMBATANT_INFO') { const m = /^COMBATANT_INFO,(Player-[^,]+),(.*?),\[/.exec(line.slice(gap + 2)); if (m) { r.specs.set(m[1], Number(m[2].split(',').at(-1))); const level = itemLevel(line); if (level) r.itemLevels.set(m[1], level); } return; }
     if (ev === 'SPELL_RESURRECT') { r.tanksDown.delete(split()[5]); return; }
     // Enemy casts: when each began, and which ones anyone in the group has stopped.
     if (ev === 'SPELL_CAST_START' && line.startsWith('Creature-', comma + 1)) { r.castBegan.set(split()[10], at()); return; }
-    if (ev === 'SPELL_INTERRUPT') { const f = split(); if (f[5].startsWith('Creature-') && f[13]) r.stopped.add(f[13]); }
+    if (ev === 'SPELL_INTERRUPT') { const f = split(); if (f[5].startsWith('Creature-') && f[13]) r.stopped.add(f[13]); tally(r, r.owners.get(f[1]) ?? f[1]).kicks++; }
+    // Names of the group, and whose pet is whose, so a pet's interrupt counts for its owner.
+    if (ev === 'SPELL_CAST_SUCCESS') {
+      const who = line.slice(comma + 1, line.indexOf(',', comma + 1));
+      if (r.specs.has(who)) { if (!names.has(who)) names.set(who, split()[2]); } else if (who.startsWith('Pet-') && !r.owners.has(who)) r.owners.set(who, split()[13]);
+    }
     // A tank who casts again is back up, however that happened.
     if (r.tanksDown.size && ev === 'SPELL_CAST_SUCCESS') { const who = line.slice(comma + 1, line.indexOf(',', comma + 1)); if (r.tanksDown.has(who) && at() - r.tanksDown.get(who) > 1500) r.tanksDown.delete(who); }
     if (ev.startsWith('SPELL_AURA_')) {
@@ -243,7 +251,7 @@ export async function* readLog(path) {
       if (to & MINE && to & PLAYER) { add(r.gained, f.at(-2), Number(f.at(-4)) || 0); add(r.lost, f.at(-2), Number(f.at(-3)) || 0); }
     } else if (ev === 'SPELL_INTERRUPT') { if (mine) r.kicks++; }
     else if (me) {
-      if (ev === 'SPELL_CAST_SUCCESS') { add(r.who, f[1], 1); names.set(f[1], f[2].split('-')[0]); }
+      if (ev === 'SPELL_CAST_SUCCESS') { add(r.who, f[1], 1); names.set(f[1], f[2]); }
       if (ev === 'SPELL_CAST_START') { r.presses.push(at()); return; }
       if (NOT_PRESSED.has(f[10])) return;
       const t = at(), a = r.aura; r.presses.push(t); add(r.casts, f[10], 1);

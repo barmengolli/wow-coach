@@ -3,7 +3,7 @@ import { AutoForm } from '@/components/auto-form';
 import { KeyColumns } from '@/components/charts';
 import { Falls } from '@/components/falls';
 import { Empty, Shell } from '@/components/shell';
-import { Meter, ToonMark } from '@/components/ui';
+import { Meter, Outcome, ToonMark } from '@/components/ui';
 import { requireLogin } from '@/lib/auth';
 import { listRuns } from '@/lib/db';
 import { dayOf, one, pct, whole } from '@/lib/format';
@@ -44,7 +44,7 @@ export default async function SeasonPage({ searchParams }: { searchParams: Param
         <section className="panel">
           <h2>All your keys</h2>
           <p className="mt-2 text-4xl font-semibold tracking-tight">{whole(t.keys)} <span className="text-lg font-normal text-dim">keys. You finished {pct((100 * (t.timed + t.over)) / t.keys)} and timed {pct((100 * t.timed) / t.keys)}.</span></p>
-          <Outcome t={t} />
+          <Outcome rows={runs} />
           <dl className="mt-7 grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3">{([
             ['Time in keys', `${Math.round(t.hours)} hours`], ['Highest timed', `+${t.best}`], ['Best rating', `${whole(t.rating)}, ${top.character}`],
             ['Your deaths', `${whole(t.deaths)}, one every ${Math.round((60 * t.hours) / (t.deaths || 1))} min`], ['Teammate deaths', whole(t.groupDeaths)], ['Your interrupts', whole(t.kicks)],
@@ -102,16 +102,6 @@ export default async function SeasonPage({ searchParams }: { searchParams: Param
         </section>
       </div>
     </Shell>
-  );
-}
-
-function Outcome({ t }: { t: Totals }) {
-  const parts = [['Timed', t.timed, 'bg-teal'], ['Over time', t.over, 'bg-late'], ['Not finished', t.left, 'bg-bad']] as const;
-  return (
-    <div className="mt-5">
-      <div aria-hidden="true" className="flex h-3 gap-0.5 overflow-hidden rounded-full">{parts.map(([k, n, color]) => n > 0 && <span key={k} className={color} style={{ flexGrow: n }} />)}</div>
-      <ul className="mt-3 flex flex-wrap gap-x-7 gap-y-1.5">{parts.map(([k, n, color]) => <li key={k} className="flex items-center gap-2.5"><i className={`size-2.5 rounded-xs ${color}`} />{k}<span className="font-semibold">{n}</span><span className="text-dim">{pct((100 * n) / t.keys)}</span></li>)}</ul>
-    </div>
   );
 }
 

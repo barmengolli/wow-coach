@@ -4,8 +4,8 @@ Reads your World of Warcraft combat logs, keeps a summary of every Mythic+ key a
 
 ## How it works
 
-1. `uploader/` runs on your PC. It reads new combat logs and sends a short summary of each run. The logs themselves never leave your PC, and no other player's name is sent.
-2. Supabase keeps the summaries in one table, `runs`.
+1. `uploader/` runs on your PC. It reads new combat logs and sends a short summary of each run. The logs themselves never leave your PC. Other players' names are scrambled before anything is sent, and only the friends you star are saved by name.
+2. Supabase keeps the summaries in one table, `runs`, and the friends you star in `friends`.
 3. The site on Vercel shows them. Only the site's server can read the database.
 
 ## Set it up
@@ -45,6 +45,7 @@ Register-ScheduledTask -TaskName "WoW Coach" -Action $action -Trigger $when
 
 - **New season:** add it to the end of `data/seasons.json` with its start date, dungeon timers and raid instance IDs.
 - **A patch changes a cooldown, or you play a new spec:** edit `data/specs.json`. Specs without cooldowns listed still get everything else.
+- **New upload token:** `sync.cmd` asks for it and reads every log again, because the scrambled names depend on it.
 - **Either file changed:** raise `VERSION` in `uploader/parser.mjs`. `sync.cmd` gets the change and reads every log again by itself.
 
 ## Work on it

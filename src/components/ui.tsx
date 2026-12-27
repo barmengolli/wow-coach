@@ -6,6 +6,8 @@ const ICONS = {
   overview: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4.5 20.5c.6-3.6 3.7-5.5 7.5-5.5s6.9 1.9 7.5 5.5',
   compare: 'M8 4v16M8 4 4.5 7.5M8 4l3.5 3.5M16 20V4M16 20l3.5-3.5M16 20l-3.5-3.5',
   rival: 'M12 3v3M12 18v3M3 12h3M18 12h3M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10M12 11.5v1',
+  friends: 'M9 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7M2.5 19.5c.5-3.2 3.1-5 6.5-5s6 1.8 6.5 5M16 5a3.3 3.3 0 0 1 0 6.3M18 14.9c2 .6 3.2 2.2 3.5 4.6',
+  star: 'm12 4 2.5 5.1 5.5.8-4 3.9 1 5.6-5-2.7-5 2.7 1-5.6-4-3.9 5.5-.8z',
   arrow: 'M5 12h13M13 6l6 6-6 6',
   check: 'm5 12.5 4.5 4.5L19 7.5',
 } as const;
@@ -31,6 +33,17 @@ export const toneOf = (r: Run['result']) => (won(r) ? 'text-teal' : r === 'Over 
 export const Result = ({ result }: { result: Run['result'] }) => (
   <span className={`inline-flex items-center gap-2 ${toneOf(result)}`}><i className="size-1.5 rounded-full bg-current" />{result}</span>
 );
+
+// How a set of keys or pulls ended, as one bar.
+export function Outcome({ rows }: { rows: Run[] }) {
+  const parts = ([['Timed', 'bg-teal'], ['Over time', 'bg-late'], ['Not finished', 'bg-bad'], ['Kill', 'bg-teal'], ['Wipe', 'bg-bad']] as const).map(([k, color]) => ({ k, color, n: rows.filter((r) => r.result === k).length })).filter((x) => x.n > 0);
+  return (
+    <div className="mt-5">
+      <div aria-hidden="true" className="flex h-3 gap-0.5 overflow-hidden rounded-full">{parts.map(({ k, n, color }) => <span key={k} className={color} style={{ flexGrow: n }} />)}</div>
+      <ul className="mt-3 flex flex-wrap gap-x-7 gap-y-1.5">{parts.map(({ k, n, color }) => <li key={k} className="flex items-center gap-2.5"><i className={`size-2.5 rounded-xs ${color}`} />{k}<span className="font-semibold">{n}</span><span className="text-dim">{Math.round((100 * n) / rows.length)}%</span></li>)}</ul>
+    </div>
+  );
+}
 
 export const Meter = ({ value, className = 'bg-azure' }: { value: number; className?: string }) => (
   <span className="block h-1.5 overflow-hidden rounded-full bg-raised"><span className={`block h-full rounded-full ${className}`} style={{ width: `${value > 0 ? Math.max(2, Math.min(100, value)) : 0}%` }} /></span>
