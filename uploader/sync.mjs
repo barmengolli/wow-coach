@@ -2,11 +2,14 @@
 //   node uploader/sync.mjs          send anything new
 //   node uploader/sync.mjs --dry    show what would be sent, without sending
 //   node uploader/sync.mjs --all    read every log again (after a change to the reader)
+import { once } from 'node:events';
+import { availableParallelism } from 'node:os';
 import { createInterface } from 'node:readline/promises';
+import { Worker } from 'node:worker_threads';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { codeOf, scramble } from './party.mjs';
-import { readLog, SEASONS, VERSION } from './parser.mjs';
+import { SEASONS, VERSION } from './parser.mjs';
 
 const here = import.meta.dirname, CONFIG = path.join(here, 'config.json'), STATE = path.join(here, 'state.json');
 const DEFAULT_LOGS = 'C:\\Program Files (x86)\\World of Warcraft\\_retail_\\Logs';
@@ -87,17 +90,27 @@ if (fresh && Object.keys(before).length) console.log('The log reader has learned
 const todo = findLogs(config.logs).filter(([key, f]) => state[key] !== f.size);
 console.log(todo.length ? `${todo.length} new or changed logs.` : 'Nothing new.');
 
-let sent = 0, failed = 0;
-for (const [n, [key, file]] of todo.entries()) {
-  try {
-    const runs = []; for await (const run of readLog(file.full)) runs.push(run);
-    if (dry) for (const r of runs) console.log(`  ${r.started_at.slice(0, 16)}  ${r.character}  ${r.activity} ${r.mode === 'mplus' ? '+' : 'difficulty '}${r.level}  ${r.result}`);
-    else { await send(config, runs.map((r) => ({ ...r, party: scramble(r.party, config.token) }))); state[key] = file.size; writeFileSync(STATE, JSON.stringify(state)); }
-    sent += runs.length; console.log(`${n + 1}/${todo.length}  ${path.basename(file.full)}  ${runs.length} runs`);
-  } catch (e) {
-    failed++; console.error(`${n + 1}/${todo.length}  ${path.basename(file.full)}  failed: ${e.message}`);
-    if (e.message === 'fetch failed' || (e.status && e.status !== 400)) { console.error('Stopping. Nothing is lost: run it again once this is fixed.'); break; }
+// Half of the PC's cores, up to 6, so it stays usable while this runs.
+let sent = 0, failed = 0, done = 0, stop = false;
+const queue = [...todo], reader = () => new Worker(new URL('./reader.mjs', import.meta.url));
+async function readThrough() {
+  let worker = reader();
+  while (!stop && queue.length) {
+    const [key, file] = queue.shift(), name = path.basename(file.full);
+    try {
+      worker.postMessage(file.full);
+      const [{ runs, error }] = await once(worker, 'message').catch((e) => { worker = reader(); throw e; });
+      if (error) throw new Error(error);
+      if (dry) for (const r of runs) console.log(`  ${r.started_at.slice(0, 16)}  ${r.character}  ${r.activity} ${r.mode === 'mplus' ? '+' : 'difficulty '}${r.level}  ${r.result}`);
+      else { await send(config, runs.map((r) => ({ ...r, party: scramble(r.party, config.token) }))); state[key] = file.size; writeFileSync(STATE, JSON.stringify(state)); }
+      sent += runs.length; console.log(`${++done}/${todo.length}  ${name}  ${runs.length} runs`);
+    } catch (e) {
+      failed++; console.error(`${++done}/${todo.length}  ${name}  failed: ${e.message}`);
+      if (!stop && (e.message === 'fetch failed' || (e.status && e.status !== 400))) { stop = true; console.error('Stopping. Nothing is lost: run it again once this is fixed.'); }
+    }
   }
+  await worker.terminate();
 }
+await Promise.all(Array.from({ length: Math.min(todo.length, 6, Math.ceil(availableParallelism() / 2)) }, readThrough));
 console.log(`${dry ? 'Would send' : 'Sent'} ${sent} runs.${failed ? ` ${failed} logs failed and will be tried again next time.` : ''}`);
 process.exitCode = failed ? 1 : 0;

@@ -31,7 +31,7 @@ cd wow-coach
 node uploader/sync.mjs
 ```
 
-The first run asks for your Logs folder, the site's address and the upload token, then sends the whole season. That takes a few minutes. After that, double-click `uploader\sync.cmd` when you finish playing.
+The first run asks for your Logs folder, the site's address and the upload token, then sends the whole season. That takes a few minutes. After that, double-click `uploader\sync.cmd` when you finish playing. Only new logs are read, a few at the same time.
 
 **Optional: every night.** This runs it at 11:45 PM if your PC is on. Run it once in PowerShell, from the `wow-coach` folder:
 
