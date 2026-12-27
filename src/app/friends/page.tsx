@@ -6,7 +6,7 @@ import { requireLogin } from '@/lib/auth';
 import { findPlayer, listFriends, listGroupRuns } from '@/lib/db';
 import { dayOf, one, pct, whole } from '@/lib/format';
 import { parseMode, seasons, specName, won } from '@/lib/game';
-import { matches, pals, people, realmName, sameStretch, tidyName, withFriends, type Pal, type Shared } from '@/lib/friends';
+import { circles, listed, matches, pals, people, realmName, sameStretch, tidyName, withAll, withFriends, type Pal, type Shared } from '@/lib/friends';
 import { against, rate, totals } from '@/lib/season';
 import type { Friend, Mode } from '@/lib/types';
 import { codeOf } from '@uploader/party.mjs';
@@ -25,15 +25,15 @@ export default async function FriendsPage({ searchParams }: { searchParams: Para
   const q = await searchParams, mode = parseMode(q.mode), season = seasons.find((s) => s.id === q.season) ?? seasons.at(-1)!, token = process.env.UPLOAD_TOKEN!;
   const [friends, ...played] = await Promise.all([listFriends(), ...seasons.map((s) => listGroupRuns(mode, s.id))]);
   const all = played.map((rows) => withFriends(rows, friends, token)), runs = all[seasons.indexOf(season)], ready = runs.some((r) => r.party);
-  const list = pals(runs, friends), chosen = list.find((p) => p.friend === q.friend), typed = tidyName(typeof q.find === 'string' ? q.find.slice(0, 60) : '');
-  const keep = (friend?: string) => `/friends?mode=${mode}${season !== seasons.at(-1) ? `&season=${season.id}` : ''}${friend ? `&friend=${encodeURIComponent(friend)}` : ''}`;
+  const list = pals(runs, friends), asked = [q.friend ?? []].flat(), chosen = list.map((p) => p.friend).filter((n) => asked.includes(n)), typed = tidyName(typeof q.find === 'string' ? q.find.slice(0, 60) : '');
+  const keep = (names: string[] = []) => `/friends?mode=${mode}${season !== seasons.at(-1) ? `&season=${season.id}` : ''}${names.map((n) => `&friend=${encodeURIComponent(n)}`).join('')}`;
 
   return (
     <Shell mode={mode} page="friends" toons={[]}>
       <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>{chosen ? <Link href={keep()} className="font-medium text-teal hover:underline">All friends</Link> : <><h1>Friends</h1><p className="mt-1 text-dim">{season.name}</p></>}</div>
+        <div>{chosen.length ? <Link href={keep()} className="font-medium text-teal hover:underline">All friends</Link> : <><h1>Friends</h1><p className="mt-1 text-dim">{season.name}</p></>}</div>
         <div className="flex flex-wrap items-end gap-3">
-          {seasons.length > 1 && <AutoForm><input type="hidden" name="mode" value={mode} />{chosen && <input type="hidden" name="friend" value={chosen.friend} />}<label className="flex flex-col gap-1.5 text-[0.8125rem] text-dim">Season<select key={season.id} name="season" defaultValue={season.id} className="field text-base">{[...seasons].reverse().map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label></AutoForm>}
+          {seasons.length > 1 && <AutoForm><input type="hidden" name="mode" value={mode} />{chosen.map((n) => <input key={n} type="hidden" name="friend" value={n} />)}<label className="flex flex-col gap-1.5 text-[0.8125rem] text-dim">Season<select key={season.id} name="season" defaultValue={season.id} className="field text-base">{[...seasons].reverse().map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label></AutoForm>}
           <form method="get" className="flex items-end gap-2"><input type="hidden" name="mode" value={mode} />
             <label className="flex flex-col gap-1.5 text-[0.8125rem] text-dim">Find a friend<input key={typed} name="find" defaultValue={typed} placeholder="Exact character name" required maxLength={60} autoComplete="off" spellCheck={false} className="field w-56 text-base" /></label>
             <button className="button">Find</button>
@@ -45,7 +45,7 @@ export default async function FriendsPage({ searchParams }: { searchParams: Para
       {!runs.length ? <Empty mode={mode} />
         : !ready ? <section className="panel max-w-xl"><h2>Sync once to fill this in</h2><p className="mt-2 text-dim">On your PC, double-click <code className="text-ink">uploader\sync.cmd</code>. It reads your logs again to learn who was in each group. Names are scrambled before they leave your PC. Only friends you star here are saved by name.</p></section>
         : !friends.length ? !typed && <section className="panel max-w-xl"><h2>Star your first friend</h2><p className="mt-2 text-dim">Type the exact name of a character you&apos;ve played with. Star it, and every {words(mode).run} you played together counts, past ones too.</p></section>
-        : chosen ? <One pal={chosen} mode={mode} season={season.name} />
+        : chosen.length ? <Together names={chosen} everyone={list} runs={runs} friends={friends} mode={mode} season={season.name} link={keep} />
         : <Everyone runs={runs} list={list} mode={mode} link={keep} before={seasons.map((s, i) => ({ name: s.name, runs: all[i] })).filter((s) => s.runs.some((r) => r.mates.length))} />}
     </Shell>
   );
@@ -70,8 +70,9 @@ async function Search({ typed, mode, friends, token, ready }: { typed: string; m
   );
 }
 
-function Everyone({ runs, list, mode, link, before }: { runs: Shared[]; list: Pal[]; mode: Mode; link: (friend: string) => string; before: { name: string; runs: Shared[] }[] }) {
+function Everyone({ runs, list, mode, link, before }: { runs: Shared[]; list: Pal[]; mode: Mode; link: (names: string[]) => string; before: { name: string; runs: Shared[] }[] }) {
   const { together, alone } = sameStretch(runs), raid = mode === 'raid', w = words(mode), a = totals(together), b = totals(alone);
+  const groups = circles(runs, list.map((p) => p.friend));
   const sizes = [...Map.groupBy(together, people)].sort(([x], [y]) => x - y), gap = against(together, alone), points = Math.round(Math.abs(gap.points)), sure = Math.abs(gap.luck) >= 2 && points > 0;
   const rows: [string, (t: typeof a, r: Shared[]) => string][] = [['Keys', (t) => whole(t.keys)], ['Timed', (_, r) => pct(rate(r))], ['Not finished', (t) => pct((100 * t.left) / t.keys)], ['Highest timed', (t) => (t.best ? `+${t.best}` : '–')], ['Your deaths per key', (t, r) => each(t.deaths, r)], ['Group deaths per key', (t, r) => each(t.deaths + t.groupDeaths, r)]];
   return (
@@ -93,7 +94,7 @@ function Everyone({ runs, list, mode, link, before }: { runs: Shared[]; list: Pa
       </section>}
 
       <section className="xl:col-span-2"><h2 className="mb-3">Your friends</h2>
-        <ul className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{list.map((p) => <li key={p.friend}><Link href={link(p.friend)} className="panel group block h-full transition-colors hover:border-azure/60">
+        <ul className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{list.map((p) => <li key={p.friend}><Link href={link([p.friend])} className="panel group block h-full transition-colors hover:border-azure/60">
           <p className="text-lg font-semibold group-hover:text-teal">{p.friend}</p>
           <Marks pal={p} />
           {p.runs.length ? <>
@@ -103,6 +104,14 @@ function Everyone({ runs, list, mode, link, before }: { runs: Shared[]; list: Pa
           </> : <p className="mt-4 text-dim">No {w.runs} together this season yet.</p>}
         </Link></li>)}</ul>
       </section>
+
+      {groups.length > 0 && <section className="xl:col-span-2"><h2 className="mb-3">Together in one group</h2>
+        <ul className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{groups.map((c) => <li key={c.friends.join()}><Link href={link(c.friends)} className="panel group block h-full transition-colors hover:border-azure/60">
+          <p className="text-lg font-semibold group-hover:text-teal">{listed(c.friends)}</p>
+          <p className="mt-3"><b className="font-semibold">{count(c.runs.length, mode)}</b> <span className="text-dim">with you, {pct(rate(c.runs))} {w.won}</span></p>
+          <div className="mt-2"><Meter value={rate(c.runs)} className="bg-teal" /></div>
+        </Link></li>)}</ul>
+      </section>}
 
       {!raid && before.length > 1 && <section className="panel xl:col-span-2">
         <h2 className="mb-3">Season by season</h2>
@@ -114,43 +123,53 @@ function Everyone({ runs, list, mode, link, before }: { runs: Shared[]; list: Pa
 
 const Marks = ({ pal }: { pal: Pal }) => <div className="mt-2 flex flex-wrap gap-1.5">{pal.toons.filter((t) => t.specId).map((t) => <ToonMark key={t.name} specId={t.specId} size="size-8" />)}</div>;
 
-// The first panel holds everything worth sharing, so one screenshot of it is enough.
-function One({ pal, mode, season }: { pal: Pal; mode: Mode; season: string }) {
-  const { runs, mine, toons, friend } = pal, raid = mode === 'raid', w = words(mode), t = totals(runs), bosses = new Set(runs.filter((r) => won(r.result)).map((r) => r.activity)).size;
-  const table = <K,>(rows: Map<K, Shared[]>) => [...rows].map(([k, r]) => ({ k, r })).sort((a, b) => b.r.length - a.r.length);
-  const pairs = table(Map.groupBy(runs, (r) => `${r.character} and ${r.mates.find((m) => m.friend === friend)!.name}`)).filter((x) => x.r.length >= 5).slice(0, 10);
-  const versus = [['Deaths', t.deaths, sum(mine, (m) => m.deaths)], ['Interrupts', t.kicks, sum(mine, (m) => m.kicks)]] as const;
+// One friend, or several who were all in the group. The first panel holds everything worth sharing, so one screenshot is enough.
+const SHADES = [['bg-azure', 'text-azure'], ['bg-[#a9b8ff]', 'text-[#a9b8ff]'], ['bg-dim', 'text-dim']];
+function Together({ names, everyone, runs: all, friends, mode, season, link }: { names: string[]; everyone: Pal[]; runs: Shared[]; friends: Friend[]; mode: Mode; season: string; link: (names: string[]) => string }) {
+  const several = names.length > 1, runs = withAll(all, names), group = pals(runs, friends).filter((p) => names.includes(p.friend)).sort((a, b) => names.indexOf(a.friend) - names.indexOf(b.friend)), label = listed(names);
+  const raid = mode === 'raid', w = words(mode), t = totals(runs), bosses = new Set(runs.filter((r) => won(r.result)).map((r) => r.activity)).size, toons = group.flatMap((p) => p.toons).filter((x) => x.runs.length).sort((a, b) => b.runs.length - a.runs.length);
+  const table = <K,>(rows: Map<K, Shared[]>) => [...rows].map(([k, r]) => ({ k, r })).sort((a, b) => b.r.length - a.r.length), least = several ? 3 : 5;
+  const lineups = table(Map.groupBy(runs, (r) => listed([r.character, ...names.map((n) => r.mates.find((m) => m.friend === n)!.name)]))).filter((x) => x.r.length >= least).slice(0, 10);
+  const versus = [{ label: 'Deaths', you: t.deaths, pick: 'deaths' }, { label: 'Interrupts', you: t.kicks, pick: 'kicks' }] as const;
+  // What changes when only some of them are there.
+  const some = several ? all.filter((r) => { const n = names.filter((x) => r.mates.some((m) => m.friend === x)).length; return n > 0 && n < names.length; }) : [];
   return (
     <div className="grid gap-5 xl:grid-cols-2">
+      {everyone.length > 1 && <nav aria-label="Who was in the group" className="flex flex-wrap items-center gap-2 xl:col-span-2"><span className="mr-1 text-dim">In the group:</span>{everyone.map(({ friend }) => {
+        const on = names.includes(friend), next = everyone.map((p) => p.friend).filter((n) => (n === friend ? !on : names.includes(n)));
+        return <Link key={friend} href={link(next)} scroll={false} aria-label={on ? `Leave out ${friend}` : `Add ${friend}`} className={`flex items-center gap-2 rounded-full border px-3.5 py-1.5 font-medium transition-colors ${on ? 'border-teal/50 bg-teal/12 text-teal' : 'border-line text-dim hover:border-azure/60 hover:text-ink'}`}>{on && <Icon name="check" className="size-4" />}{friend}</Link>;
+      })}</nav>}
+
       <section className="panel bg-linear-to-b from-[#0f3049] to-panel xl:col-span-2">
-        <div className="flex flex-wrap items-start justify-between gap-4"><div><h1>You and {friend}</h1><p className="mt-1 text-dim">{season}{raid && ', raid'}</p></div><Marks pal={pal} /></div>
+        <div className="flex flex-wrap items-start justify-between gap-4"><div><h1>{listed(['You', ...names])}</h1><p className="mt-1 text-dim">{season}{raid && ', raid'}</p></div>{!several && group[0] && <Marks pal={group[0]} />}</div>
         {runs.length === 0 ? <p className="mt-5 text-dim">No {w.runs} together this season yet.</p> : <>
           <p className="mt-6 text-4xl font-semibold tracking-tight">{whole(runs.length)} <span className="text-lg font-normal text-dim">{runs.length === 1 ? w.run : w.runs} together, {pct(rate(runs))} {w.won}</span></p>
           <Outcome rows={runs} />
+          {some.length > 0 && <p className="mt-4 text-dim">With only {names.length === 2 ? 'one' : 'some'} of them: <span className="text-ink">{pct(rate(some))} {w.won}</span>, of {count(some.length, mode)}.</p>}
           <div className="mt-7 grid gap-x-10 gap-y-6 lg:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]">
             <dl className="flex gap-10">{([raid ? ['Bosses killed', String(bosses)] : ['Highest timed', t.best ? `+${t.best}` : '–'], ['Time together', t.hours >= 1 ? `${Math.round(t.hours)} h` : `${Math.round(t.hours * 60)} min`]]).map(([k, v]) => <div key={k}><dt className="text-[0.8125rem] text-dim">{k}</dt><dd className="mt-0.5 text-xl font-semibold">{v}</dd></div>)}</dl>
-            {versus.map(([label, you, they]) => <div key={label}>
-              <p className="mb-1.5 text-[0.8125rem] text-dim">{label}</p>
-              <div aria-hidden="true" className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-raised">{you + they > 0 && <><span className="bg-teal" style={{ flexGrow: you }} /><span className="bg-azure" style={{ flexGrow: they }} /></>}</div>
-              <p className="mt-1.5 flex justify-between gap-3"><span>You <b className="font-semibold text-teal">{whole(you)}</b></span><span>{friend} <b className="font-semibold text-azure">{whole(they)}</b></span></p>
-            </div>)}
+            {versus.map(({ label: title, you, pick }) => { const parts = [{ who: 'You', n: you, bar: 'bg-teal', ink: 'text-teal' }, ...group.map((p, i) => ({ who: p.friend, n: sum(p.mine, (m) => m[pick]), bar: SHADES[i % 3][0], ink: SHADES[i % 3][1] }))]; return <div key={title}>
+              <p className="mb-1.5 text-[0.8125rem] text-dim">{title}</p>
+              <div aria-hidden="true" className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-raised">{parts.map((x) => x.n > 0 && <span key={x.who} className={x.bar} style={{ flexGrow: x.n }} />)}</div>
+              <p className="mt-1.5 flex flex-wrap justify-between gap-x-4">{parts.map((x) => <span key={x.who}>{x.who} <b className={`font-semibold ${x.ink}`}>{whole(x.n)}</b></span>)}</p>
+            </div>; })}
           </div>
           <div className="mt-7 overflow-x-auto border-t border-line/60 pt-4"><table className="table">
-            <thead><tr><th>{friend}&apos;s characters</th><th>{raid ? 'Pulls' : 'Keys'}</th><th>{raid ? 'Killed' : 'Timed'}</th>{!raid && <th>Highest timed</th>}<th>Deaths per {w.run}</th><th>Interrupts per {w.run}</th></tr></thead>
-            <tbody>{toons.filter((x) => x.runs.length).map((x) => { const s = totals(x.runs); return <tr key={x.name}><td><span className="flex items-center gap-3"><ToonMark specId={x.specId} size="size-8" /><span><span className="block font-medium">{x.name}</span><span className="block text-[0.8125rem] text-dim">{specName(x.specId)}</span></span></span></td><td>{x.runs.length}</td><td className="font-semibold">{pct(rate(x.runs))}</td>{!raid && <td>{s.best ? `+${s.best}` : '–'}</td>}<td>{each(sum(x.mine, (m) => m.deaths), x.mine)}</td><td>{each(sum(x.mine, (m) => m.kicks), x.mine)}</td></tr>; })}</tbody>
+            <thead><tr><th>{several ? 'Their' : <>{label}&apos;s</>} characters</th><th>{raid ? 'Pulls' : 'Keys'}</th><th>{raid ? 'Killed' : 'Timed'}</th>{!raid && <th>Highest timed</th>}<th>Deaths per {w.run}</th><th>Interrupts per {w.run}</th></tr></thead>
+            <tbody>{toons.map((x) => { const s = totals(x.runs); return <tr key={`${x.name}-${x.realm}`}><td><span className="flex items-center gap-3"><ToonMark specId={x.specId} size="size-8" /><span><span className="block font-medium">{x.name}</span><span className="block text-[0.8125rem] text-dim">{specName(x.specId)}{several && x.mine[0].friend !== x.name && `, ${x.mine[0].friend}`}</span></span></span></td><td>{x.runs.length}</td><td className="font-semibold">{pct(rate(x.runs))}</td>{!raid && <td>{s.best ? `+${s.best}` : '–'}</td>}<td>{each(sum(x.mine, (m) => m.deaths), x.mine)}</td><td>{each(sum(x.mine, (m) => m.kicks), x.mine)}</td></tr>; })}</tbody>
           </table></div>
         </>}
       </section>
 
       {runs.length > 0 && <Rates title={raid ? 'Bosses together' : 'Dungeons together'} head={raid ? 'Boss' : 'Dungeon'} rows={table(Map.groupBy(runs, (r) => r.activity))} mode={mode} />}
-      {pairs.length > 0 && <Rates title="Your pairings" head="You and them" rows={pairs} mode={mode} note={`Pairs with 5 or more ${w.runs}.`} />}
+      {lineups.length > 0 && <Rates title={several ? 'Your lineups' : 'Your pairings'} head="You and them" rows={lineups} mode={mode} note={`Only those with ${least} or more ${w.runs}.`} />}
 
-      <section className="panel xl:col-span-2">
-        <h2>Manage {friend}</h2>
-        <form action={rename} className="mt-4 flex flex-wrap items-end gap-2"><input type="hidden" name="mode" value={mode} /><input type="hidden" name="from" value={friend} /><label className="flex flex-col gap-1.5 text-[0.8125rem] text-dim">Name<input key={friend} name="to" defaultValue={friend} maxLength={40} required className="field text-base" /></label><button className="field">Save name</button></form>
-        <ul className="mt-5 flex flex-wrap gap-2">{toons.map((x) => <li key={x.name}><form action={unstar} className="flex items-center gap-3 rounded-lg border border-line py-1.5 pr-1.5 pl-3"><input type="hidden" name="mode" value={mode} /><input type="hidden" name="friend" value={friend} /><input type="hidden" name="name" value={x.name} /><input type="hidden" name="realm" value={x.realm} />{x.name}<button aria-label={`Remove ${x.name}`} className="rounded-md px-2 py-0.5 text-dim hover:bg-raised hover:text-ink">Remove</button></form></li>)}</ul>
-        <p className="mt-4 text-[0.8125rem] text-dim">To add an alt, find the character at the top and choose “Alt of {friend}”.</p>
-      </section>
+      {!several && <section className="panel xl:col-span-2">
+        <h2>Manage {label}</h2>
+        <form action={rename} className="mt-4 flex flex-wrap items-end gap-2"><input type="hidden" name="mode" value={mode} /><input type="hidden" name="from" value={label} /><label className="flex flex-col gap-1.5 text-[0.8125rem] text-dim">Name<input key={label} name="to" defaultValue={label} maxLength={40} required className="field text-base" /></label><button className="field">Save name</button></form>
+        <ul className="mt-5 flex flex-wrap gap-2">{friends.filter((x) => x.friend === label).map((x) => <li key={`${x.name}-${x.realm}`}><form action={unstar} className="flex items-center gap-3 rounded-lg border border-line py-1.5 pr-1.5 pl-3"><input type="hidden" name="mode" value={mode} /><input type="hidden" name="friend" value={label} /><input type="hidden" name="name" value={x.name} /><input type="hidden" name="realm" value={x.realm} />{x.name}<button aria-label={`Remove ${x.name}`} className="rounded-md px-2 py-0.5 text-dim hover:bg-raised hover:text-ink">Remove</button></form></li>)}</ul>
+        <p className="mt-4 text-[0.8125rem] text-dim">To add an alt, find the character at the top and choose “Alt of {label}”.</p>
+      </section>}
     </div>
   );
 }

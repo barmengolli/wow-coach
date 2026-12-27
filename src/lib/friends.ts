@@ -23,6 +23,20 @@ export function pals(runs: Shared[], friends: Friend[]): Pal[] {
   }).sort((a, b) => b.runs.length - a.runs.length);
 }
 
+// Runs with every one of these friends in the group. Others may be there too.
+export const withAll = (runs: Shared[], names: string[]) => runs.filter((r) => names.every((n) => r.mates.some((m) => m.friend === n)));
+// The sets of two or more friends who shared a group with you, most runs first.
+// Built from the groups that happened, and a set that only ever came with someone else is left to the bigger set.
+export function circles(runs: Shared[], names: string[]) {
+  const found = new Map<string, { friends: string[]; runs: Shared[] }>();
+  for (const r of runs) {
+    const here = names.filter((n) => r.mates.some((m) => m.friend === n)).slice(0, 8);
+    for (const friends of here.reduce<string[][]>((all, n) => [...all, ...all.map((s) => [...s, n])], [[]])) if (friends.length > 1) { const key = friends.join('\n'), c = found.get(key) ?? { friends, runs: [] }; c.runs.push(r); found.set(key, c); }
+  }
+  const all = [...found.values()], inside = (a: string[], b: string[]) => a.length < b.length && a.every((n) => b.includes(n));
+  return all.filter((c) => !all.some((o) => o.runs.length === c.runs.length && inside(c.friends, o.friends))).sort((a, b) => b.runs.length - a.runs.length).slice(0, 6);
+}
+
 // Friends against randoms only makes sense while both were happening, so randoms come from the same stretch.
 export function sameStretch(runs: Shared[]) {
   const together = runs.filter((r) => r.mates.length); if (!together.length) return { together, alone: [] };
@@ -41,6 +55,7 @@ export function matches(rows: Pick<GroupRun, 'mode' | 'started_at' | 'party'>[],
   }
   return [...found.values()].sort((a, b) => b.keys + b.pulls - a.keys - a.pulls);
 }
+export const listed = (names: string[]) => (names.length < 2 ? names.join() : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 // "torrgash" or "Torrgash-BleedingHollow" the way the game writes it.
 export function tidyName(text: string) { const [name] = text.trim().normalize('NFC').split('-'); return name ? name[0].toUpperCase() + name.slice(1).toLowerCase() : ''; }
 // "BleedingHollow" for reading.
