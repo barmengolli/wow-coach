@@ -2,6 +2,7 @@ import seasons from '@data/seasons.json';
 import specs from '@data/specs.json';
 import type { Mode, Result } from './types';
 
+export { seasons };
 export const season = seasons[seasons.length - 1];
 
 type Spec = { className: string; name: string; role: string; cooldowns: Record<string, number>; resource: { name: string; aura?: string } | null; burst?: { aura: string }; spend?: { full: number }; selfHeal?: { ability: string }; defensives?: Record<string, unknown>; kick?: { ability: string } };

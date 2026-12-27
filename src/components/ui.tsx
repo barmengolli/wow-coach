@@ -2,7 +2,8 @@ import { colorOf, iconOf, specOf, won } from '@/lib/game';
 import type { Run } from '@/lib/types';
 
 const ICONS = {
-  overview: 'M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 7h6V4h-6z',
+  season: 'M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 7h6V4h-6z',
+  overview: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4.5 20.5c.6-3.6 3.7-5.5 7.5-5.5s6.9 1.9 7.5 5.5',
   compare: 'M8 4v16M8 4 4.5 7.5M8 4l3.5 3.5M16 20V4M16 20l3.5-3.5M16 20l-3.5-3.5',
   rival: 'M12 3v3M12 18v3M3 12h3M18 12h3M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10M12 11.5v1',
   arrow: 'M5 12h13M13 6l6 6-6 6',

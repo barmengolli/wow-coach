@@ -12,6 +12,7 @@ Personal app for one player. Keep it small: Benjamin wants to spend his time rea
 - Pull size: `timeline` holds enemies hit and damage every 5 seconds. `pullSize()` in `src/lib/lessons.ts` splits a DPS gap into pull size and play. It is an estimate, tested with a rival who only hit harder (about 97% play) and one who only had bigger pulls (about 80% pulls). DPS goes up about ninefold from 1 enemy to 11, so never judge damage without it.
 - Log times start at the 10-second countdown, for your logs and Warcraft Logs alike. The chart in `src/components/timeline.tsx` takes it off for display. Key time is that clock plus death penalties.
 - Warcraft Logs tables group and rename abilities. Match by spell ID, not by name.
+- Season page: every character together, from `src/lib/season.ts`. Raw timed rates mislead because roles and characters play different key levels, so `fair()` compares with his own average on the same levels, and `findings()` only says what is too big to be luck. Keep it that way: at the same levels his role barely matters for timing, though the raw rates say otherwise. A new season is compared with the same number of days of the last one.
 - Pages are server components. State lives in the URL.
 - Every page calls `requireLogin()`. The database is reached only from the server, with the secret key.
 - Never store or send another player's name.

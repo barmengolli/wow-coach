@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { clock, dayOf, whole } from '@/lib/format';
 import { levelName, won } from '@/lib/game';
+import type { Column } from '@/lib/season';
 import type { Mode, Run } from '@/lib/types';
 
 function useWidth(initial: number) {
@@ -62,5 +63,25 @@ export function RunStrip({ runs, mode }: { runs: StripRun[]; mode: Mode }) {
         <span className="sm:ml-auto">{mode === 'mplus' ? 'Taller bars are higher keys' : 'Taller bars are longer pulls'}</span>
       </figcaption>
     </figure>
+  );
+}
+
+// Stacked columns of keys: timed, over time and not finished, by week or by key level.
+export function KeyColumns({ columns, what }: { columns: Column[]; what: string }) {
+  const [ref, W] = useWidth(720), [hover, setHover] = useState<number | null>(null);
+  const H = 190, L = 30, T = 8, B = 24, size = (c: Column) => c.timed + c.over + c.left, most = Math.max(1, ...columns.map(size)), step = [5, 10, 20, 25, 50, 100, 200, 500].find((s) => most / s <= 4) ?? 1000, top = Math.ceil(most / step) * step;
+  const slot = (W - L) / columns.length, bar = Math.min(38, slot * 0.72), y = (v: number) => H - B - (v / top) * (H - B - T), skip = Math.ceil(46 / slot), c = hover == null ? null : columns[hover];
+  return (
+    <div ref={ref} className="relative" onPointerLeave={() => setHover(null)} onPointerMove={(e) => { const i = Math.floor((e.clientX - e.currentTarget.getBoundingClientRect().left - L) / slot); setHover(i >= 0 && i < columns.length ? i : null); }}>
+      <svg width={W} height={H} className="block max-w-full" role="img" aria-label={`Keys ${what}: ${columns.filter(size).map((q) => `${q.tip}, ${size(q)} keys, ${q.timed} timed`).join('; ')}`} fontSize="12" fill="var(--color-dim)">
+        {Array.from({ length: top / step + 1 }, (_, i) => i * step).map((v) => <g key={v}><line x1={L} x2={W} y1={y(v)} y2={y(v)} stroke="var(--color-line)" /><text x={L - 8} y={y(v) + 4} textAnchor="end">{v}</text></g>)}
+        {columns.map((q, i) => { const x = L + i * slot + (slot - bar) / 2; let from = 0; return (
+          <g key={q.label} opacity={hover == null || hover === i ? 1 : 0.4}>
+            {([[q.timed, 'Timed'], [q.over, 'Over time'], [q.left, 'Not finished']] as const).map(([n, r]) => { if (!n) return null; const y0 = y(from); from += n; return <rect key={r} x={x} width={bar} y={y(from)} height={Math.max(1, y0 - y(from) - 1)} rx="2" fill={fillOf(r)} />; })}
+            {i % skip === 0 && <text x={L + i * slot + slot / 2} y={H - 6} textAnchor="middle">{q.label}</text>}
+          </g>); })}
+      </svg>
+      {c && <Tip x={L + hover! * slot + slot / 2} width={W}><b className="font-semibold">{c.tip}</b><br />{size(c) ? <span className="text-dim"><span className="text-teal">{c.timed} timed</span>, {c.over} over time, {c.left} not finished. {Math.round((100 * c.timed) / size(c))}% timed.</span> : <span className="text-dim">No keys</span>}</Tip>}
+    </div>
   );
 }

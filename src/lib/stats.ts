@@ -94,6 +94,13 @@ export function deathReview(runs: Run[], all: Run[]) {
   return { total, count, ready: most(ready), casts: most(casts) };
 }
 
+// Every character's deaths together, each judged by its own spec's rules.
+export function allDeaths(all: Run[]) {
+  const each = toons(all).map((t) => deathReview(t.runs, all)), count: Record<Answer, number> = { tank: 0, kick: 0, had: 0, none: 0, up: 0, fast: 0 };
+  for (const e of each) for (const k of Object.keys(count) as Answer[]) count[k] += e.count[k];
+  return { total: each.reduce((n, e) => n + e.total, 0), count };
+}
+
 // Melee deaths right after your tank died are kept apart, because there is nothing to plan for there.
 export function killers(runs: Run[], all: Run[]) {
   const facts = known(runs, all), count = new Map<string, { deaths: number; stoppable: boolean }>();
