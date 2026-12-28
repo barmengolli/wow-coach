@@ -18,6 +18,9 @@ export function whyHarder(what: string, a: Buttons, b: Buttons, specId: number, 
     ...(spec.spend?.abilities.includes(what) ? [{ label: `At ${full} stacks`, share: true, read: (p: Press) => Number(p[2] >= full) }] : []),
     ...labels.map((l) => ({ label: `During ${l === 'Potion' || l === 'Trinket' ? `a ${l.toLowerCase()}` : l}`, share: true, read: (p: Press, x: Buttons) => Number(inside(x, l, p[0])) })),
   ];
+  // A trinket used with every burst can't be told apart from it, so they share one line.
+  const burst = traits.find((q) => q.label === `During ${spec.burst?.aura}`), trinket = traits.find((q) => q.label === 'During a trinket');
+  if (burst && trinket && mean([...m.map((p) => Number(burst.read(p, a) === trinket.read(p, a))), ...t.map((p) => Number(burst.read(p, b) === trinket.read(p, b)))]) >= 0.9) { traits.splice(traits.indexOf(trinket), 1); burst.label += ' with a trinket'; }
   const usable = traits.filter((q) => { const s = mean([...m.map((p) => q.read(p, a)), ...t.map((p) => q.read(p, b))]); return !q.share || (s > 0.04 && s < 0.96); });
   const value = (q: (typeof traits)[number], p: Press, x: Buttons) => (q.share ? q.read(p, x) : Math.log(q.read(p, x)));
   const rows = [...m.map((p) => [1, 0, ...usable.map((q) => value(q, p, a))]), ...t.map((p) => [1, 1, ...usable.map((q) => value(q, p, b))])];

@@ -1,7 +1,8 @@
 // The counting that must be the same for you and for the players you are compared with.
 // The log reader uses it on your PC and the site uses it on Warcraft Logs data, so it has no dependencies.
-// Fired by other abilities or by the dungeon, so they are not button presses.
-export const NOT_PRESSED = new Set(['Reclamation', "Light's Blessing", 'Infliction of Sorrow', 'Exterminate', 'Soul Fragment', 'Doom Winds', 'Empower Rune Weapon', 'Bounce', 'Order Up!', 'Sheltered', 'Snowdrift', 'Harsh Winds', 'Defensive Stance', 'Vine Grip', 'Primal Awakening', 'Condensed Mass', 'Demonic Gateway', 'Placing Offering', 'Interrogate', 'Void-Touched', 'Totemic Projection', 'Thorn Bloom', 'Emberwing Heatwave', 'Nullsight', 'Empowering Venom']);
+// Fired by other abilities or by the dungeon, so they are not button presses. Before adding one, look for
+// SPELL_CAST_FAILED with its name: only a button you press can fail, and four trinkets once ended up here by mistake.
+export const NOT_PRESSED = new Set(['Reclamation', "Light's Blessing", 'Infliction of Sorrow', 'Exterminate', 'Soul Fragment', 'Doom Winds', 'Bounce', 'Order Up!', 'Sheltered', 'Snowdrift', 'Harsh Winds', 'Defensive Stance', 'Vine Grip', 'Primal Awakening', 'Condensed Mass', 'Demonic Gateway', 'Placing Offering', 'Interrogate', 'Void-Touched', 'Totemic Projection', 'Thorn Bloom']);
 const OFF_GCD = 0.06; // casts closer together than this are one button press
 
 export const round = (x, places = 0) => Math.round(x * 10 ** places) / 10 ** places;
@@ -18,7 +19,7 @@ export function coach({ log, buffs, end, casts }, spec) {
     for (const w of windows) {
       if (w.end - w.start < seconds - 1) { short++; continue; } // ended early: you died or the run did
       full++; let prev = w.start;
-      const inside = log.filter((x) => x.t > w.start + OFF_GCD && x.t <= w.end && !(freed.includes(x.what) && near(strikes, x.t)));
+      const inside = log.filter((x) => x.t > w.start + OFF_GCD && x.t <= w.end && !POTIONS.has(x.what) && !isItem(x.what, spec) && !(freed.includes(x.what) && near(strikes, x.t)));
       // Anything pressed within 0.6 seconds of another button is a trinket, a kick or similar and costs no turn.
       const buttons = inside.filter((x) => strikes.includes(x.what) || fine.includes(x.what) || !inside.some((y) => y !== x && Math.abs(y.t - x.t) < 0.6));
       for (const x of buttons) {

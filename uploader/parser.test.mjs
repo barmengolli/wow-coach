@@ -103,3 +103,7 @@ test('a raid after a key you walked out of still counts', async () => {
   const out = await run([`${at(0)}  CHALLENGE_MODE_START,"Murder Row",2813,587,14,[]`, info(0), cast(1, 'Zap'), hit(1), hit(150), ...boss(600)]);
   assert.deepEqual(out.map((r) => [r.mode, r.result, r.bosses.length]), [['mplus', 'Not finished', 0], ['raid', 'Kill', 0]]);
 });
+test('a trinket pressed with the burst shows up and costs no turn', async () => {
+  const [r] = await key([cast(10, 'Ascendance'), buff(10, true, 'Ascendance'), cast(10.3, 'Empowering Venom'), buff(10.3, true, 'Empowering Venom'), ...Array.from({ length: 12 }, (_, i) => cast(11.2 + i * 1.1, 'Windstrike')), hit(12), hit(24), buff(25, false, 'Ascendance'), buff(25.3, false, 'Empowering Venom')]);
+  assert.deepEqual(r.buttons.moments.Trinket, [[10.3, 25.3]]); assert.equal(r.coach.burst.presses, 12); assert.deepEqual(r.coach.burst.other, {});
+});

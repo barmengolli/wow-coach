@@ -6,7 +6,8 @@ import { add, buttonLog, coach, enemyTimeline, gearLevel, NOT_PRESSED, PETS, pla
 const load = (name) => JSON.parse(readFileSync(new URL(`../data/${name}.json`, import.meta.url), 'utf8'));
 export const SEASONS = load('seasons');
 export const SPECS = load('specs');
-export const VERSION = 8; // raise this when the summary changes, and the uploader reads every log again
+export const VERSION = 9; // raise this when the summary changes, and the uploader reads the logs again
+export const SINCE = '20260818'; // the first day the newest VERSION changes anything, so older logs can be left alone
 
 
 

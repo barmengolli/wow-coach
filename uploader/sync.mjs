@@ -9,7 +9,7 @@ import { Worker } from 'node:worker_threads';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { codeOf, scramble } from './party.mjs';
-import { SEASONS, VERSION } from './parser.mjs';
+import { SEASONS, SINCE, VERSION } from './parser.mjs';
 
 const here = import.meta.dirname, CONFIG = path.join(here, 'config.json'), STATE = path.join(here, 'state.json');
 const DEFAULT_LOGS = 'C:\\Program Files (x86)\\World of Warcraft\\_retail_\\Logs';
@@ -85,8 +85,8 @@ async function send(config, runs) {
 const config = await settings();
 if (!existsSync(config.logs)) { console.error(`Can't find ${config.logs}. Fix "logs" in uploader/config.json.`); process.exit(1); }
 // A new upload token makes new codes for your group, so that means reading everything again too.
-const before = readJson(STATE, {}), token = config.token ? codeOf('token', config.token) : before.token, fresh = before.version !== VERSION || before.token !== token, state = all || fresh ? { version: VERSION, token } : before;
-if (fresh && Object.keys(before).length) console.log('The log reader has learned something new, so every log is read once more.');
+const before = readJson(STATE, {}), token = config.token ? codeOf('token', config.token) : before.token, fresh = before.version !== VERSION || before.token !== token, kept = before.version === VERSION - 1 && before.token === token ? Object.entries(before).filter(([key]) => /^\d{8}_/.test(key) && key < SINCE) : [], state = all ? { version: VERSION, token } : fresh ? { version: VERSION, token, ...Object.fromEntries(kept) } : before;
+if (fresh && Object.keys(before).length) console.log(`The log reader has learned something new, so ${kept.length ? 'your recent logs are' : 'every log is'} read once more.`);
 const todo = findLogs(config.logs).filter(([key, f]) => state[key] !== f.size);
 console.log(todo.length ? `${todo.length} new or changed logs.` : 'Nothing new.');
 

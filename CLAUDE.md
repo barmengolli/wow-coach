@@ -3,7 +3,7 @@
 Personal app for one player. Keep it small: Benjamin wants to spend his time reading the data, not fixing the app. Prefer removing a part to adding one.
 
 - `uploader/parser.mjs` is the only place that understands combat logs. It has no dependencies, because it runs on his PC with plain Node. Its numbers were checked against Warcraft Logs, so run `npm test` after any change.
-- Raise `VERSION` in the parser when the summary changes. The uploader then reads every log again by itself. Deploy the site first, because it drops fields it doesn't know.
+- Raise `VERSION` in the parser when the summary changes, and set `SINCE` to the first day it matters. The uploader then reads the logs from that day again by itself. Deploy the site first, because it drops fields it doesn't know.
 - Coaching rules are data: `burst`, `spend`, `defensives` and `selfHeal` in `data/specs.json`. Check a rule against real logs before adding it. Two that looked right were wrong: Tempest procs are almost never wasted, and Chain Lightning below 5 stacks is a free cast after Tempest.
 - Seasons are tabs in the sidebar, kept in the URL as `season` (`parseSeason`, `inSeason` in `src/lib/game.ts`). The newest is the default, so every link inside a page has to carry it. Timers come from the logs, not from websites, which disagree: for a timed key the last-but-one number of `CHALLENGE_MODE_END` is the level's base plus 37.5 × (1 − time ÷ timer).
 - `data/*.json` is shared by the uploader and the site. Seasons, timers, cooldowns and resources live there, never in code.
