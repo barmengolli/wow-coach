@@ -1,7 +1,7 @@
 // Reads one World of Warcraft combat log and yields a summary per Mythic+ key and per raid pull.
 // Only the log owner is summarised. `party` says who else was there, and sync.mjs scrambles those names before anything is sent.
 import { createReadStream, readFileSync } from 'node:fs';
-import { add, buttonLog, coach, enemyTimeline, gearLevel, NOT_PRESSED, PETS, plainName, POTIONS, pressesOf, round, top } from './coach.mjs';
+import { add, buttonLog, coach, enemyTimeline, gearLevel, LASHES, meleeLog, meleeUptime, NOT_PRESSED, PETS, plainName, POTIONS, pressesOf, round, top } from './coach.mjs';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`../data/${name}.json`, import.meta.url), 'utf8'));
 export const SEASONS = load('seasons');
@@ -62,7 +62,7 @@ function itemLevel(line) {
 const seasonAt = (ms) => SEASONS.filter((s) => Date.parse(s.start) - 864e5 <= ms).at(-1) ?? null;
 
 function begin(mode, t, info) {
-  return { mode, t0: t, last: t, ...info, end: null, damage: 0, healing: 0, overhealing: 0, kicks: 0, who: new Map(), specs: new Map(), itemLevels: new Map(), builds: new Map(), damageBy: new Map(), timeline: enemyTimeline(), buttons: buttonLog(), mobs: new Map(), deaths: [], others: [], hits: [], fighting: new Set(), presses: [], casts: new Map(), castTimes: new Map(), gained: new Map(), lost: new Map(), aura: { stack: 0, paired: false, gained: 0, wasted: 0, before: 0, droppedAt: 0 }, log: [], buffs: new Map(), bosses: [], tanksDown: new Map(), stopped: new Set(), castBegan: new Map(), owners: new Map(), party: new Map() };
+  return { mode, t0: t, last: t, ...info, end: null, damage: 0, healing: 0, overhealing: 0, kicks: 0, who: new Map(), specs: new Map(), itemLevels: new Map(), builds: new Map(), damageBy: new Map(), timeline: enemyTimeline(), buttons: buttonLog(), melee: meleeLog(), mobs: new Map(), deaths: [], others: [], hits: [], fighting: new Set(), presses: [], casts: new Map(), castTimes: new Map(), gained: new Map(), lost: new Map(), aura: { stack: 0, paired: false, gained: 0, wasted: 0, before: 0, droppedAt: 0 }, log: [], buffs: new Map(), bosses: [], tanksDown: new Map(), stopped: new Set(), castBegan: new Map(), owners: new Map(), party: new Map() };
 }
 
 function finish(r, season) {
@@ -123,12 +123,18 @@ function finish(r, season) {
     resource_wasted: wasted, overheal: spec.role === 'Healer' && r.healing ? round((100 * r.overhealing) / r.healing, 1) : null,
     kicks: r.kicks, deaths: r.deaths.length, early_deaths: r.deaths.filter((d) => d.t - r.t0 <= 90e3).length, group_deaths: r.others.length,
     death_log: r.deaths.map((d) => ({ second: Math.round((d.t - r.t0) / 1000), cause: d.cause, after_other: d.afterOther, ...deathDetail(d, r, spec) })),
-    cooldowns, casts: top(r.casts, 20).filter(([, n]) => n > 1).map(([ability, n]) => ({ ability, casts: n, per_minute: round(n / Math.max(combat / 60, 0.1), 2) })), bosses: r.bosses, coach: { ...coach({ log: r.log, buffs: r.buffs, end: r.last / 1000, casts: r.casts }, spec), item_level: r.itemLevels.get(guid) ?? null, stopped: [...r.stopped], sizes },
+    cooldowns, casts: top(r.casts, 20).filter(([, n]) => n > 1).map(([ability, n]) => ({ ability, casts: n, per_minute: round(n / Math.max(combat / 60, 0.1), 2) })), bosses: r.bosses, coach: { ...coach({ log: r.log, buffs: r.buffs, end: r.last / 1000, casts: r.casts }, spec), item_level: r.itemLevels.get(guid) ?? null, melee: r.mode === 'mplus' && spec.melee ? meleeOf(r, guid, fights) : null, stopped: [...r.stopped], sizes },
     damage: [...r.damageBy].map(([what, d]) => ({ what, ids: [...d.ids], amount: Math.round(d.amount) })).sort((a, b) => b.amount - a.amount).slice(0, 30),
     buttons: r.mode === 'mplus' ? buttons(r, spec) : null,
     party: [...r.specs].filter(([g]) => g !== guid && r.names.has(g)).map(([g, spec_id]) => { const [name, realm = ''] = r.names.get(g).split('-'), p = tally(r, g); return { guid: g, name, realm, spec_id, deaths: p.deaths, kicks: p.kicks }; }),
     timeline, build: buildOf(r.builds.get(guid) ?? ''),
   };
+}
+
+// Everything in seconds since 1970, like `fights`.
+function meleeOf(r, guid, fights) {
+  const others = [...r.specs].filter(([g, id]) => g !== guid && SPECS[id]?.melee && SPECS[id].role === 'DPS').map(([g, id]) => [id, g]);
+  return meleeUptime(r.melee, guid, fights, r.bosses.map((b) => [b.boss, r.t0 / 1000 + b.killed_at - b.fight, r.t0 / 1000 + b.killed_at]), others);
 }
 
 // Your presses and pulls, with the name of each kind of enemy.
@@ -211,7 +217,7 @@ export async function* readLog(path) {
 
     if (ev === 'UNIT_DIED') {
       const f = split(); if (!f[5].startsWith('Player-') || f.at(-1) !== '0') return;
-      const t = at();
+      const t = at(); r.melee.died(f[5], t / 1000);
       const tanks = [...r.specs].filter(([, id]) => SPECS[id]?.role === 'Tank').map(([g]) => g);
       if (SPECS[r.specs.get(f[5])]?.role === 'Tank') r.tanksDown.set(f[5], t);
       // Seconds since the last tank died, if none is standing. Not counted when you are the tank.
@@ -230,6 +236,11 @@ export async function* readLog(path) {
       const who = line.slice(comma + 1, line.indexOf(',', comma + 1));
       if (r.specs.has(who)) { if (!names.has(who)) names.set(who, split()[2]); } else if (who.startsWith('Pet-') && !r.owners.has(who)) r.owners.set(who, split()[13]);
     }
+    if ((ev === 'SWING_DAMAGE' || ev === 'SWING_MISSED' || ev === 'SPELL_DAMAGE') && line.startsWith('Player-', comma + 1)) {
+      const who = line.slice(comma + 1, line.indexOf(',', comma + 1));
+      if (SPECS[r.specs.get(who)]?.melee && (ev !== 'SPELL_DAMAGE' || LASHES.has(split()[10]))) r.melee.swing(who, at() / 1000);
+    }
+    if (ev === 'SPELL_CAST_SUCCESS' && line.startsWith('Player-', comma + 1)) r.melee.acted(line.slice(comma + 1, line.indexOf(',', comma + 1)), at() / 1000);
     // A tank who casts again is back up, however that happened.
     if (r.tanksDown.size && ev === 'SPELL_CAST_SUCCESS') { const who = line.slice(comma + 1, line.indexOf(',', comma + 1)); if (r.tanksDown.has(who) && at() - r.tanksDown.get(who) > 1500) r.tanksDown.delete(who); }
     if (ev.startsWith('SPELL_AURA_')) {

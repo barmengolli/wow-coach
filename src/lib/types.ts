@@ -18,9 +18,13 @@ export type Coach = {
   defensives?: Record<string, number>;
   self_heals?: number;
   item_level?: number | null;
+  melee?: Melee | null; // only for specs that fight in melee, in Mythic+
   stopped?: string[]; // enemy casts anyone in the group interrupted
   sizes?: [number, number, number][]; // [5-second slots, enemies, damage in thousands] with 1, 2-3, 4-6, 7-10 and 11 or more enemies
 };
+
+// Melee uptime in percent. `others` are the melee damage dealers in the group as [spec, uptime], `bosses` are [name, you, each of them].
+export type Melee = { up: number | null; boss: number | null; trash: number | null; others: [number, number][]; bosses: [string, number, number[]][] };
 
 export type Run = {
   id: string; mode: Mode; season: string; started_at: string; character: string; spec_id: number; activity: string; level: number; result: Result; seconds: number;

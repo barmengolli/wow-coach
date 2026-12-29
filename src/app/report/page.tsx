@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { AutoForm } from '@/components/auto-form';
 import { Changes } from '@/components/build';
+import { MeleePanel } from '@/components/melee';
 import { Empty, Shell } from '@/components/shell';
 import { Icon, Result, ToonMark } from '@/components/ui';
 import { requireLogin } from '@/lib/auth';
@@ -9,6 +10,7 @@ import { before, fairness } from '@/lib/fair';
 import { clock, dayOf, thousands } from '@/lib/format';
 import { inSeason, parseSeason, specName, specOf } from '@/lib/game';
 import { habits, report, type Item } from '@/lib/report';
+import { uptime } from '@/lib/melee';
 import { known, toonKey, toons } from '@/lib/stats';
 
 export const dynamic = 'force-dynamic';
@@ -25,7 +27,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Param
 
   const facts = known(toon.runs, all), fair = fairness(all), r = report(run, toon.runs, facts, fair), habit = r && habits(run, toon.runs, facts, fair), last = keys[keys.indexOf(run) + 1];
   const details = await getRuns([run.id, last?.id].filter((x): x is string => !!x)), now = details.find((d) => d.id === run.id)?.build, then = details.find((d) => d.id === last?.id)?.build;
-  const fix = r?.items.find((i) => i.kind === 'fix'), next = fix ?? habit?.found[0], left = season.timers[run.activity] * 60 - run.seconds;
+  const fix = r?.items.find((i) => i.kind === 'fix'), next = fix ?? habit?.found[0], left = season.timers[run.activity] * 60 - run.seconds, melee = uptime(run, toon.runs, all);
 
   return (
     <Shell mode="mplus" season={season} page="report" toons={people} current={toon.key}>
@@ -53,6 +55,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Param
           </section>
           <div className="grid gap-5 *:min-w-0 lg:grid-cols-3">{COLUMNS.map(([kind, title, edge, none]) => { const items = r.items.filter((i) => i.kind === kind); return (
             <section key={kind} className="panel"><h2>{title}</h2>{items.length ? <ul className="mt-4 space-y-4">{items.map((i) => <Line key={i.id} item={i} edge={edge} />)}</ul> : <p className="mt-2 text-dim">{none}</p>}</section>); })}</div>
+          {melee && <MeleePanel melee={melee} />}
           {now && then && <section className="panel"><h2>What you changed since your last key</h2><Changes from={then} to={now} /></section>}
           <p className="max-w-3xl text-[0.8125rem] text-dim">Your usual is your {r.keys} finished keys before this one on this character. Something only shows up here when it is further from your usual than it normally swings.</p>
         </>}

@@ -71,6 +71,42 @@ export function enemyTimeline() {
   };
 }
 
+// Melee uptime: the share of the fighting in which your auto-attacks landed, for you and the other melee in your group.
+// Ascendance turns them into Windlash, which the log keeps as a spell. A gap counts when it is over 2.8 seconds and well
+// over that player's own swing, so slow two-handers aren't punished. Time spent dead is left out.
+const without = (spans, cut) => cut.reduce((parts, [d, e]) => parts.flatMap(([a, b]) => [[a, Math.min(b, d)], [Math.max(a, e), b]].filter(([x, y]) => y > x)), spans);
+export const LASHES = new Set(['Windlash', 'Windlash Off-Hand']);
+export function meleeLog() {
+  const who = new Map(), of = (g) => who.get(g) ?? who.set(g, { swings: [], dead: [] }).get(g);
+  const back = (p, t) => { const d = p.dead.at(-1); if (d && d[1] === null && t - d[0] > 1.5) d[1] = t; };
+  return {
+    swing(g, t) { const p = of(g); back(p, t); p.swings.push(t); },
+    died(g, t) { of(g).dead.push([t, null]); },
+    acted(g, t) { const p = who.get(g); if (p) back(p, t); },
+    // Seconds in these stretches, and seconds of them out of melee.
+    during(g, spans) {
+      const { swings, dead } = of(g), gaps = swings.slice(1).map((t, i) => t - swings[i]).sort((a, b) => a - b), usual = gaps[gaps.length >> 1] ?? 2, long = Math.max(2.8, 1.5 * usual);
+      let all = 0, out = 0;
+      for (const [from, to] of spans) for (const [a, b] of without([[from, to]], dead.map(([d, e]) => [d, e ?? 1e12]))) {
+        let at = a; all += b - a;
+        for (const t of [...swings.filter((t) => t > a && t < b), b]) { if (t - at > long) out += t - at - usual; at = t; }
+      }
+      return { all, out };
+    },
+    count: (g) => who.get(g)?.swings.length ?? 0,
+  };
+}
+// `fights` are the stretches of fighting, `bosses` the boss fights as [name, from, to], `others` the melee damage dealers in your group as [spec, player].
+export function meleeUptime(log, me, fights, bosses, others) {
+  if (log.count(me) < 100) return null;
+  const up = ({ all, out }) => (all >= 15 ? round(100 * (1 - out / all)) : null), at = bosses.map(([, a, b]) => [a, b]), mates = others.filter(([, g]) => log.count(g) >= 100);
+  return {
+    up: up(log.during(me, fights)), boss: up(log.during(me, at)), trash: up(log.during(me, without(fights, at))),
+    others: mates.map(([spec, g]) => [spec, up(log.during(g, fights))]).filter(([, x]) => x !== null),
+    bosses: bosses.map(([name, a, b]) => [name, up(log.during(me, [[a, b]])), mates.map(([, g]) => up(log.during(g, [[a, b]]))).filter((x) => x !== null)]).filter(([, x]) => x !== null),
+  };
+}
+
 // Button by button: every press with what it did, and every pull with what was in it.
 export const POTIONS = new Set(['Potion of Recklessness', "Light's Potential", 'Liquid Luster']);
 // A press that isn't in the spec's kit is a trinket or another item.

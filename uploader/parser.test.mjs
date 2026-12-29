@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { gearLevel, isItem, packs } from './coach.mjs';
+import { gearLevel, isItem, packs, meleeLog, meleeUptime } from './coach.mjs';
 import { fields, readLog, SPECS, timeOf, buildOf } from './parser.mjs';
 import { codeOf, scramble } from './party.mjs';
 
@@ -112,6 +112,20 @@ test('chained packs are cut apart, and a boss stays one pull with its adds', () 
   const hits = [...beat('a1', 0, 20), ...beat('a2', 0, 21), ...beat('b1', 21, 40), ...beat('b2', 30, 41), ...beat('c1', 50, 100, 1000), ...beat('d1', 60, 65), ...beat('d2', 98, 100), ...beat('e1', 102, 115)].sort((x, y) => x.t - y.t);
   const cut = packs(hits, [[50, 100]]); assert.deepEqual(cut.map((p) => [p.from, p.to, [...p.mobs.values()].reduce((n, w) => n + w.size, 0)]), [[0, 21, 2], [21, 41, 2], [50, 100, 3], [102, 115, 1]]);
   assert.equal(cut.reduce((n, p) => n + p.amount, 0), hits.reduce((n, h) => n + h.amount, 0));
+});
+
+test('melee uptime counts long gaps, reads Ascendance hits, skips time dead, and follows the others in the group', () => {
+  const log = meleeLog(), every = (g, from, to, by) => { for (let t = from; t <= to; t += by) log.swing(g, t); };
+  every('me', 0, 100, 1); every('me', 120, 200, 1); every('arms', 0, 200, 3); // 20 seconds away from the pack. The slow two-hander never left.
+  const m = meleeUptime(log, 'me', [[0, 200]], [['Boss', 100, 200]], [[71, 'arms'], [70, 'absent']]);
+  assert.deepEqual([m.up, m.boss, m.trash], [91, 81, 100]); assert.deepEqual(m.others, []); // 67 swings are too few to go by
+  every('arms', 201, 400, 3); assert.deepEqual(meleeUptime(log, 'me', [[0, 200]], [['Boss', 100, 200]], [[71, 'arms']]).bosses, [['Boss', 81, [100]]]);
+  log.died('me', 200); log.acted('me', 260); every('me', 262, 300, 1); assert.deepEqual(log.during('me', [[190, 300]]), { all: 50, out: 0 });
+});
+test('swings, misses and Windlash all count as melee uptime', async () => {
+  const swing = (s) => `${at(s)}  SWING_MISSED,${ME},${MOB},DODGE,nil`, lash = (s) => hit(s).replace('"Zap"', '"Windlash"'), n = (from, f) => Array.from({ length: 60 }, (_, i) => f(from + i));
+  const [r] = await key([cast(1, 'Zap'), ...n(10, swing), ...n(10, (s) => hit(s).replace('Player-1-A', 'Player-1-B')), ...n(70, lash), ...n(130, (s) => hit(s)).slice(0, 30)]);
+  assert.ok(r.coach.melee.up > 78 && r.coach.melee.up < 86, `${r.coach.melee.up}`); // the last 30 of 150 seconds are spells only
 });
 
 test('stats, talents and gear come out of the line written when a key begins', () => {

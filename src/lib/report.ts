@@ -44,6 +44,9 @@ export function report(run: Run, mine: Run[], facts: Known, fair: Fair): Report 
   const active = compare((r) => r.active, 1, 2);
   if (active && active.off <= -1.2) add({ id: 'active', kind: 'fix', title: 'You stopped pressing more than usual', detail: `Active ${pct(active.v)} of combat. Your usual is ${pct(active.usual)}.`, next: 'Always have the next button queued, even while you move.', size: 1.5 - active.off });
   else if (active && active.off >= 1) add({ id: 'active', kind: 'right', title: 'You kept pressing', detail: `Active ${pct(active.v)} of combat. Your usual is ${pct(active.usual)}.`, size: 1 + active.off });
+  const melee = compare((r) => r.coach?.melee?.up, 1, 2.5), reach = melee && `${pct(melee.v)} melee uptime. Your usual is ${pct(melee.usual)}.`;
+  if (melee && melee.off <= -1.2) add({ id: 'melee', kind: 'fix', title: 'You were out of melee more than usual', detail: reach!, next: 'Move with your tank as the last enemies of a pack die, and finish them from range.', size: 0.5 - melee.off });
+  else if (melee && melee.off >= 1) add({ id: 'melee', kind: 'right', title: 'You stayed in melee', detail: reach!, size: 1 + melee.off });
   const wasted = compare((r) => r.resource_wasted, -1, 3);
   if (wasted && spec.resource && wasted.off <= -1.2) add({ id: 'wasted', kind: 'fix', title: `You wasted more ${spec.resource.name}`, detail: `${pct(wasted.v)} went over the cap. Your usual is ${pct(wasted.usual)}.`, next: `Spend ${spec.resource.name} before it fills up.`, size: 1 - wasted.off });
   else if (wasted && spec.resource && wasted.off >= 1) add({ id: 'wasted', kind: 'right', title: `You wasted less ${spec.resource.name}`, detail: `${pct(wasted.v)} went over the cap. Your usual is ${pct(wasted.usual)}.`, size: 1 + wasted.off });
@@ -71,7 +74,7 @@ export function report(run: Run, mine: Run[], facts: Known, fair: Fair): Report 
   return { items: items.sort((a, b) => b.size - a.size), score, swing: usual?.swing ?? 0, keys: base.length };
 }
 
-const HABITS: Record<string, string> = { spend: 'Spending too early', potion: 'Potions left unused', active: 'Gaps between presses', wasted: 'Wasted resources', had: 'Dying with something ready', kick: 'Dying to casts you could stop', kicks: 'Fewer interrupts than usual' };
+const HABITS: Record<string, string> = { spend: 'Spending too early', potion: 'Potions left unused', active: 'Gaps between presses', melee: 'Out of melee too long', wasted: 'Wasted resources', had: 'Dying with something ready', kick: 'Dying to casts you could stop', kicks: 'Fewer interrupts than usual' };
 // What needed fixing again and again in your last 10 finished keys.
 export function habits(run: Run, mine: Run[], facts: Known, fair: Fair) {
   const last = [run, ...before(run, mine).filter((r) => Date.parse(r.started_at) < Date.parse(run.started_at))].slice(0, 10), count = new Map<string, { n: number; next: string }>();
