@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { gearLevel, isItem } from './coach.mjs';
+import { gearLevel, isItem, packs } from './coach.mjs';
 import { fields, readLog, SPECS, timeOf } from './parser.mjs';
 import { codeOf, scramble } from './party.mjs';
 
@@ -106,4 +106,10 @@ test('a raid after a key you walked out of still counts', async () => {
 test('a trinket pressed with the burst shows up and costs no turn', async () => {
   const [r] = await key([cast(10, 'Ascendance'), buff(10, true, 'Ascendance'), cast(10.3, 'Empowering Venom'), buff(10.3, true, 'Empowering Venom'), ...Array.from({ length: 12 }, (_, i) => cast(11.2 + i * 1.1, 'Windstrike')), hit(12), hit(24), buff(25, false, 'Ascendance'), buff(25.3, false, 'Empowering Venom')]);
   assert.deepEqual(r.buttons.moments.Trinket, [[10.3, 25.3]]); assert.equal(r.coach.burst.presses, 12); assert.deepEqual(r.coach.burst.other, {});
+});
+test('chained packs are cut apart, and a boss stays one pull with its adds', () => {
+  const beat = (target, from, to, amount = 100) => Array.from({ length: to - from + 1 }, (_, i) => ({ t: from + i, target, mob: target[0].charCodeAt(0), amount }));
+  const hits = [...beat('a1', 0, 20), ...beat('a2', 0, 21), ...beat('b1', 21, 40), ...beat('b2', 30, 41), ...beat('c1', 50, 100, 1000), ...beat('d1', 60, 65), ...beat('d2', 98, 100), ...beat('e1', 102, 115)].sort((x, y) => x.t - y.t);
+  const cut = packs(hits, [[50, 100]]); assert.deepEqual(cut.map((p) => [p.from, p.to, [...p.mobs.values()].reduce((n, w) => n + w.size, 0)]), [[0, 21, 2], [21, 41, 2], [50, 100, 3], [102, 115, 1]]);
+  assert.equal(cut.reduce((n, p) => n + p.amount, 0), hits.reduce((n, h) => n + h.amount, 0));
 });

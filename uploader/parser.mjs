@@ -6,7 +6,7 @@ import { add, buttonLog, coach, enemyTimeline, gearLevel, NOT_PRESSED, PETS, pla
 const load = (name) => JSON.parse(readFileSync(new URL(`../data/${name}.json`, import.meta.url), 'utf8'));
 export const SEASONS = load('seasons');
 export const SPECS = load('specs');
-export const VERSION = 9; // raise this when the summary changes, and the uploader reads the logs again
+export const VERSION = 10; // raise this when the summary changes, and the uploader reads the logs again
 export const SINCE = '20260818'; // the first day the newest VERSION changes anything, so older logs can be left alone
 
 
@@ -121,7 +121,7 @@ function finish(r, season) {
 // Your presses and pulls, with the name of each kind of enemy.
 function buttons(r, spec) {
   const since = (t) => t === null ? null : t - r.t0 / 1000, buffs = new Map([...r.buffs].map(([n, list]) => [n, list.map((w) => ({ start: since(w.start), end: since(w.end) }))]));
-  const b = r.buttons.done(spec, buffs, since(r.last / 1000));
+  const b = r.buttons.done(spec, buffs, since(r.last / 1000), r.bosses);
   return b && { ...b, mobs: Object.fromEntries([...r.mobs].filter(([id]) => b.pulls.some((p) => p.mobs.some(([m]) => m === id)))) };
 }
 

@@ -44,26 +44,47 @@ function fit(rows: number[][], y: number[]) {
   return m.map((r, i) => r[k] / r[i]);
 }
 
-const dps = (p: Pull) => (1000 * p.amount) / (p.to - p.from);
+const fighting = (s: Stretch) => s.parts.reduce((n, p) => n + p.to - p.from, 0);
+const dps = (s: Stretch) => (1000 * s.amount) / fighting(s);
 export const packSize = (p: Pull) => p.mobs.reduce((n, [, c]) => n + c, 0);
-export type Pair = { name: string; mine: Pull; theirs: Pull; gap: number };
-// The same pack in both keys: at least half of the enemies in common. Biggest lead for them first.
-export function samePacks(a: Buttons, b: Buttons, bosses: string[]): Pair[] {
-  const alike = (x: Pull, y: Pull) => { const p = new Map(x.mobs), q = new Map(y.mobs); let both = 0, any = 0; for (const id of new Set([...p.keys(), ...q.keys()])) { both += Math.min(p.get(id) ?? 0, q.get(id) ?? 0); any += Math.max(p.get(id) ?? 0, q.get(id) ?? 0); } return both / any; };
-  const options = a.pulls.flatMap((x) => b.pulls.map((y) => ({ x, y, s: alike(x, y) }))).filter((o) => o.s >= 0.5).sort((p, q) => q.s - p.s), used = new Set<Pull>(), out: Pair[] = [];
-  for (const { x, y } of options) { if (used.has(x) || used.has(y)) continue; used.add(x); used.add(y); out.push({ name: packName(x, a, bosses), mine: x, theirs: y, gap: dps(y) - dps(x) }); }
-  return out.sort((p, q) => q.gap - p.gap);
+// One pull, or neighbors joined because the other player took them together.
+export type Stretch = Pull & { parts: Pull[] };
+export type Pair = { name: string; boss: boolean; mine: Stretch; theirs: Stretch; gap: number };
+const MOST = 5; // pulls joined into one
+function stretches(b: Buttons) {
+  return b.pulls.flatMap((_, i) => Array.from({ length: Math.min(MOST, b.pulls.length - i) }, (_, k) => {
+    const parts = b.pulls.slice(i, i + k + 1), mobs = new Map<number, number>();
+    for (const p of parts) for (const [id, n] of p.mobs) mobs.set(id, (mobs.get(id) ?? 0) + n);
+    return { from: parts[0].from, to: parts.at(-1)!.to, amount: parts.reduce((n, p) => n + p.amount, 0), mobs: [...mobs], parts } as Stretch;
+  }));
 }
-function packName(p: Pull, b: Buttons, bosses: string[]) {
-  const names = [...p.mobs].sort((x, y) => y[1] - x[1]).map(([id]) => b.mobs[id] ?? ''), boss = bosses.find((x) => names.some((n) => n && x.includes(n)));
-  return boss ?? [...new Set(names)].filter(Boolean).slice(0, 2).join(' and ');
+// How much two stretches share, from 0 to 1. More than 6 of a kind are adds that keep coming, so they count as 6.
+function alike(x: Pull, y: Pull) {
+  const p = new Map(x.mobs), q = new Map(y.mobs), n = (m: typeof p, id: number) => Math.min(6, m.get(id) ?? 0); let both = 0, any = 0;
+  for (const id of new Set([...p.keys(), ...q.keys()])) { both += Math.min(n(p, id), n(q, id)); any += Math.max(n(p, id), n(q, id)); }
+  return any ? both / any : 0;
+}
+type Kills = { boss: string; killed_at: number }[];
+const bossOf = (p: Pull, kills: Kills) => kills.find((k) => k.killed_at > p.from && k.killed_at <= p.to + 3)?.boss;
+// The same fights in both keys, in the order you met them. A boss goes with the same boss. Packs need at least 60% of
+// their enemies in common. The best match is taken first, and joining pulls has to make it clearly better, so packs stay small.
+export function samePacks(a: Buttons, b: Buttons, mine: Kills, theirs: Kills): Pair[] {
+  const trash = (x: Buttons, kills: Kills) => stretches(x).filter((s) => !s.parts.some((p) => bossOf(p, kills))), used = new Set<Pull>(), out: Pair[] = [];
+  const add = (name: string, boss: boolean, x: Stretch, y: Stretch) => out.push({ name, boss, mine: x, theirs: y, gap: dps(y) - dps(x) });
+  for (const x of a.pulls) { const boss = bossOf(x, mine), y = boss && b.pulls.find((p) => bossOf(p, theirs) === boss); if (boss && y) add(boss, true, { ...x, parts: [x] }, { ...y, parts: [y] }); }
+  const others = trash(b, theirs), options = trash(a, mine).flatMap((x) => others.map((y) => ({ x, y, s: alike(x, y) }))).filter((o) => o.s >= 0.6).map((o) => ({ ...o, s: o.s - 0.08 * (o.x.parts.length + o.y.parts.length - 2) })).sort((p, q) => q.s - p.s);
+  for (const { x, y } of options) { const all = [...x.parts, ...y.parts]; if (all.some((p) => used.has(p))) continue; for (const p of all) used.add(p); add(packName(x, a), false, x, y); }
+  return out.sort((p, q) => p.mine.from - q.mine.from);
+}
+function packName(p: Pull, b: Buttons) {
+  return [...new Set([...p.mobs].sort((x, y) => y[1] - x[1]).map(([id]) => b.mobs[id] ?? ''))].filter(Boolean).slice(0, 2).join(' and ');
 }
 
 export type Turn = { t: number; what: string; stacks: number; amount: number; also: { t: number; what: string }[]; low: number | null };
-export type SideOfPull = { dps: number; seconds: number; enemies: number; perMinute: number; spent: [number, number]; up: Record<string, [number, number][]>; turns: Turn[] };
+export type SideOfPull = { dps: number; pulls: number; seconds: number; fighting: number; parts: [number, number][]; enemies: number; perMinute: number; spent: [number, number]; up: Record<string, [number, number][]>; turns: Turn[] };
 // One player's side of a pull. Second 0 is their first hit, and the 3 seconds before it are kept.
-export function sideOf(b: Buttons, p: Pull, specId: number): SideOfPull {
-  const spec = specOf(specId), spenders = spec.spend?.abilities ?? [], full = spec.spend?.full ?? 0, turns: Turn[] = [], seconds = p.to - p.from;
+export function sideOf(b: Buttons, p: Stretch, specId: number): SideOfPull {
+  const spec = specOf(specId), spenders = spec.spend?.abilities ?? [], full = spec.spend?.full ?? 0, turns: Turn[] = [], seconds = p.to - p.from, time = fighting(p), parts = p.parts.map((q): [number, number] => [q.from - p.from, q.to - p.from]);
   const list = b.presses.filter((x) => x[0] >= p.from - 3 && x[0] <= p.to).map(([t, i, stacks, , amount]) => ({ t: t - p.from, what: b.names[i], stacks, amount }));
   // Only spenders you chose count: a strike can fire one for free, and below `least` it's a free proc.
   const chosen = (x: (typeof list)[number]) => spenders.includes(x.what) && x.stacks >= (spec.spend?.least ?? 1) && !list.some((y) => spec.spend?.free.includes(y.what) && Math.abs(y.t - x.t) <= 0.06);
@@ -76,18 +97,19 @@ export function sideOf(b: Buttons, p: Pull, specId: number): SideOfPull {
   }
   const spent = list.filter(chosen);
   const up = Object.fromEntries(Object.entries(b.moments).map(([label, w]) => [label, w.map(([x, y]): [number, number] => [Math.max(-3, x - p.from), Math.min(seconds, y - p.from)]).filter(([x, y]) => y > x)]));
-  return { dps: dps(p), seconds, enemies: packSize(p), perMinute: (60 * turns.filter((x) => x.t >= 0).length) / seconds, spent: [spent.filter((x) => x.stacks >= full).length, spent.length], up, turns };
+  return { dps: dps(p), pulls: p.parts.length, seconds, fighting: time, parts, enemies: packSize(p), perMinute: (60 * turns.filter((x) => parts.some(([from, to]) => x.t >= from && x.t <= to)).length) / time, spent: [spent.filter((x) => x.stacks >= full).length, spent.length], up, turns };
 }
-const covered = (s: SideOfPull, label: string) => (s.up[label] ?? []).reduce((n, [x, y]) => n + Math.max(0, y - Math.max(0, x)), 0);
-export const share = (s: SideOfPull, label: string) => (100 * covered(s, label)) / s.seconds;
+const covered = (s: SideOfPull, label: string) => (s.up[label] ?? []).reduce((n, [x, y]) => n + s.parts.reduce((m, [from, to]) => m + Math.max(0, Math.min(y, to) - Math.max(x, from)), 0), 0);
+export const share = (s: SideOfPull, label: string) => (100 * covered(s, label)) / s.fighting;
 // The clearest differences in one pull, in words.
 export function tells(me: SideOfPull, they: SideOfPull): string[] {
   // What favors the one who did more comes first.
   const lead = they.dps >= me.dps, out: { size: number; text: string }[] = [], sec = (x: number) => `${Math.round(x)}`, rank = (forThem: boolean, size: number) => (forThem === lead ? 1000 : 0) + size;
   for (const l of new Set([...Object.keys(me.up), ...Object.keys(they.up)])) {
     const x = covered(me, l), y = covered(they, l), name = l === 'Potion' || l === 'Trinket' ? `a ${l.toLowerCase()}` : l, d = share(they, l) - share(me, l);
-    if (Math.abs(d) >= 10) out.push({ size: rank(d > 0, Math.abs(d) * (name === l ? 1 : 0.6)), text: d > 0 ? `They had ${name} up for ${sec(y)} seconds of this pull. You had it for ${sec(x)}.` : `You had ${name} up for ${sec(x)} seconds, and they had it for ${sec(y)}.` });
+    if (Math.abs(d) >= 10 && (y - x) * d > 0 && Math.abs(y - x) >= 5) out.push({ size: rank(d > 0, Math.abs(d) * (name === l ? 1 : 0.6)), text: d > 0 ? `They had ${name} up for ${sec(y)} seconds of this pull. You had it for ${sec(x)}.` : `You had ${name} up for ${sec(x)} seconds, and they had it for ${sec(y)}.` });
   }
+  if (they.pulls !== me.pulls) out.push({ size: rank(they.pulls < me.pulls, 200), text: they.pulls < me.pulls ? `They pulled this ${they.pulls > 1 ? `in ${they.pulls} packs` : 'all together'}. You took it as ${me.pulls} packs, one after the other.` : `You pulled this ${me.pulls > 1 ? `in ${me.pulls} packs` : 'all together'}. They took it as ${they.pulls} packs, one after the other.` });
   const pace = they.perMinute / me.perMinute - 1;
   if (Math.abs(pace) >= 0.08) out.push({ size: rank(pace > 0, 150 * Math.abs(pace)), text: pace > 0 ? `They pressed ${Math.round(100 * pace)}% more buttons: ${Math.round(they.perMinute)} a minute to your ${Math.round(me.perMinute)}.` : `You pressed more buttons: ${Math.round(me.perMinute)} a minute to their ${Math.round(they.perMinute)}.` });
   const f = ([x, n]: [number, number]) => (n ? (100 * x) / n : 100), low = f(they.spent) - f(me.spent);

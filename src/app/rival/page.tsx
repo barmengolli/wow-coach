@@ -45,7 +45,7 @@ export default async function RivalPage({ searchParams }: { searchParams: Params
           : !run.timeline ? <section className="panel max-w-xl"><h2>Send your logs again</h2><p className="mt-2 text-dim">This key was sent before WoW Coach counted enemies. Double-click <code className="text-ink">uploader\sync.cmd</code> on your PC.</p></section>
           : <>
             {problem && <p role="status" className="mb-5 max-w-2xl border-l-2 border-late pl-4">{problem}</p>}
-            {saved?.rival && <Versus run={run} rival={saved.rival} pull={Number(q.pull) || 0} />}
+            {saved?.rival && <Versus run={run} rival={saved.rival} pull={Number(q.pull ?? -1)} />}
           </>}
       </>}
     </Shell>
@@ -74,7 +74,9 @@ function Versus({ run, rival, pull }: { run: RunDetail; rival: Rival; pull: numb
   const byDamage = [...all].sort((p, q) => Math.max(q.mine, q.theirs) - Math.max(p.mine, p.theirs)).slice(0, 12);
   // Only worth a table when each cast hit clearly harder and both sides were read button by button.
   const because = (l: Lesson) => { const why = run.buttons && rival.buttons && l.each && l.each >= 1.05 ? whyHarder(l.what, run.buttons, rival.buttons, run.spec_id, l.each) : null; return why && <details open={l === better[0]} className="mt-2"><summary className="cursor-pointer font-medium text-teal">Why each cast hit harder</summary><Reasons why={why} tone="text-azure" /></details>; };
-  const packs = run.buttons && rival.buttons ? samePacks(run.buttons, rival.buttons, run.bosses.map((b) => b.boss)).slice(0, 6) : [], pack = packs[Math.min(Math.max(0, pull), packs.length - 1)];
+  // Both keys have to be cut into packs the same way.
+  const packs = run.buttons && rival.buttons && run.buttons.cut === rival.buttons.cut ? samePacks(run.buttons, rival.buttons, run.bosses, rival.bosses) : [];
+  const pack = packs[pull] ?? [...packs].sort((p, q) => Number(p.boss) - Number(q.boss) || q.gap - p.gap)[0];
   const gear = [run.coach?.item_level, rival.coach.item_level];
 
   return (
@@ -105,7 +107,7 @@ function Versus({ run, rival, pull }: { run: RunDetail; rival: Rival; pull: numb
 
       {(pulls || rival.bosses.length > 0) && <section className="panel"><Race key={run.id + rival.report} a={{ seconds: run.seconds, bosses: run.bosses, timeline: run.timeline }} b={{ seconds: rival.seconds, bosses: rival.bosses, timeline: rival.timeline }} names={['You', 'Rival']} burst={spec.burst?.aura} /></section>}
 
-      {!pack && spec.kit && !(run.buttons && rival.buttons) && <section className="panel"><h2>Same pack, side by side</h2><p className="mt-2 max-w-2xl text-dim">{run.buttons ? 'This rival was saved before the app kept every press. Choose “Update this comparison” above to read them again.' : <>This key was sent before the app kept every press. Double-click <code className="text-ink">uploader\sync.cmd</code> on your PC, then update this comparison.</>}</p></section>}
+      {!pack && spec.kit && <section className="panel"><h2>Same pack, side by side</h2><p className="mt-2 max-w-2xl text-dim">{outdated(rival, run) ? 'This rival was saved before the app could tell packs apart. Choose “Update this comparison” above to read them again.' : run.buttons && run.buttons.cut === rival.buttons?.cut ? 'You two had no pack or boss in common.' : <>This key was sent before the app could tell packs apart. Double-click <code className="text-ink">uploader\sync.cmd</code> on your PC, then update this comparison.</>}</p></section>}
       {pack && <Pack packs={packs} chosen={packs.indexOf(pack)} run={run} rival={rival} />}
 
       <section className="panel">
@@ -127,14 +129,18 @@ function Pack({ packs, chosen, run, rival }: { packs: Pair[]; chosen: number; ru
   return (
     <section className="panel" id="pack">
       <h2>Same pack, side by side</h2>
-      <p className="mt-0.5 max-w-2xl text-dim">Pulls where you both fought the same enemies, their biggest leads first.</p>
-      <nav aria-label="Pulls" className="mt-4 flex gap-2 max-sm:-mx-1 max-sm:overflow-x-auto max-sm:px-1 max-sm:pb-2 sm:flex-wrap">{packs.map((p, i) => <Link key={i} href={`/rival?run=${encodeURIComponent(run.id)}&pull=${i}${inSeason(parseSeason(run.season))}`} scroll={false} aria-current={i === chosen ? 'true' : undefined} className={`rounded-lg border px-3 py-1.5 transition-colors max-sm:shrink-0 ${i === chosen ? 'border-teal/50 bg-teal/12' : 'border-line hover:border-azure/60'}`}><span className="block font-medium">{p.name}</span><span className="block text-[0.8125rem] text-dim">{clock(Math.max(0, p.mine.from - 10))} in your key. {p.gap >= 0 ? `They did ${thousands(p.gap)} more` : `You did ${thousands(-p.gap)} more`}</span></Link>)}</nav>
+      <p className="mt-0.5 max-w-2xl text-dim">Fights with the same enemies in both keys, in the order you met them. Each shows who did more DPS.</p>
+      {[false, true].map((boss) => packs.some((p) => p.boss === boss) && (
+        <nav key={String(boss)} aria-label={boss ? 'Bosses' : 'Packs'} className="mt-4">
+          <h3 className="mb-2 font-semibold">{boss ? 'Bosses' : 'Packs'}</h3>
+          <div className="grid gap-2 max-sm:-mx-1 max-sm:auto-cols-[14rem] max-sm:grid-flow-col max-sm:overflow-x-auto max-sm:px-1 max-sm:pb-2 sm:grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]">{packs.map((p, i) => p.boss === boss && <Link key={i} href={`/rival?run=${encodeURIComponent(run.id)}&pull=${i}${inSeason(parseSeason(run.season))}`} scroll={false} aria-current={i === chosen ? 'true' : undefined} className={`rounded-lg border px-3 py-1.5 transition-colors ${i === chosen ? 'border-teal/50 bg-teal/12' : 'border-line hover:border-azure/60'}`}><span className="block truncate font-medium" title={p.name}>{p.name}</span><span className="block text-[0.8125rem] text-dim">{clock(Math.max(0, p.mine.from - 10))}, <span className={p.gap >= 0 ? 'text-azure' : 'text-teal'}>{p.gap >= 0 ? `they did ${thousands(p.gap)} more` : `you did ${thousands(-p.gap)} more`}</span></span></Link>)}</div>
+        </nav>))}
       <div className="mt-6 grid gap-x-12 gap-y-6 *:min-w-0 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
         <div>
           <p><span className="text-3xl font-semibold tracking-tight">{thousands(they.dps)}</span> <span className="text-dim">DPS to your</span> <span className="text-3xl font-semibold tracking-tight">{thousands(me.dps)}</span></p>
           {said.length ? <ul className="mt-4 space-y-3">{said.map((s) => <li key={s} className="border-l-2 border-azure pl-4">{s}</li>)}</ul> : <p className="mt-4 text-dim">You both played this pull much the same. The rest is gear, talents, crits and what the group did.</p>}
         </div>
-        <Group title="This pull" rows={[row('Enemies hit', packSize(pair.mine), packSize(pair.theirs), String), { label: 'Length', a: clock(me.seconds), b: clock(they.seconds) }, row('Buttons a minute', me.perMinute, they.perMinute, (v) => String(Math.round(v))), ...(burst ? [row(`Time in ${burst}`, share(me, burst), share(they, burst), pct)] : []), row('Spent at full stacks', full(me), full(they), pct)]} />
+        <Group title="This pull" rows={[row('Enemies hit', packSize(pair.mine), packSize(pair.theirs), String), { label: 'Length', a: clock(me.fighting), b: clock(they.fighting) }, row('Buttons a minute', me.perMinute, they.perMinute, (v) => String(Math.round(v))), ...(burst ? [row(`Time in ${burst}`, share(me, burst), share(they, burst), pct)] : []), row('Spent at full stacks', full(me), full(they), pct)]} />
       </div>
       <SamePack key={chosen} pair={pair} me={me} they={they} icons={rival.icons ?? {}} burst={burst} />
     </section>

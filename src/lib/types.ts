@@ -39,7 +39,7 @@ export type Timeline = { enemies: number[]; damage: number[]; marks: number[] };
 // Every press as [second, index in names, Maelstrom stacks, enemies hit, damage in thousands], and every pull.
 export type Press = [number, number, number, number, number];
 export type Pull = { from: number; to: number; amount: number; mobs: [number, number][] };
-export type Buttons = { names: string[]; presses: Press[]; moments: Record<string, [number, number][]>; pulls: Pull[]; mobs: Record<string, string> };
+export type Buttons = { cut?: number; names: string[]; presses: Press[]; moments: Record<string, [number, number][]>; pulls: Pull[]; mobs: Record<string, string> };
 export type RunDetail = Run & {
   casts: { ability: string; casts: number; per_minute: number }[];
   bosses: { boss: string; killed_at: number; fight?: number }[];

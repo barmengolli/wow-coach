@@ -11,7 +11,7 @@ const slug = (s: string) => s.replace(/[^A-Za-z]/g, '');
 const keyOf = (p: { report: string; fight: number }) => `${p.report}:${p.fight}`;
 
 // Saved before the app kept as much as it does now, so the same rival is read once more.
-export const outdated = (rival: Rival, run: RunDetail) => !rival.timeline || (!rival.buttons && !!run.buttons);
+export const outdated = (rival: Rival, run: RunDetail) => !rival.timeline || (!!run.buttons && (rival.buttons ? rival.buttons.cut ?? 1 : 0) < (run.buttons.cut ?? 1));
 
 // Finds someone of your spec who timed the same key in about the same time, with about the same gear, and did more damage.
 export async function findRival(run: RunDetail) {
@@ -81,7 +81,7 @@ async function lookUpItemLevel(p: Pick) {
 // Reads one player's key and counts it exactly like the log reader counts yours.
 async function read(p: Pick, run: RunDetail): Promise<Rival> {
   const spec = specOf(run.spec_id), at = { c: p.report, f: p.fight };
-  const report = (await wcl('query($c:String!,$f:Int!){ reportData { report(code:$c) { startTime fights(fightIDs:[$f]) { keystoneLevel keystoneTime startTime endTime friendlyPlayers dungeonPulls { name encounterID kill endTime } } masterData { actors { id gameID name type } abilities { gameID name icon } } } } }', at)).reportData.report;
+  const report = (await wcl('query($c:String!,$f:Int!){ reportData { report(code:$c) { startTime fights(fightIDs:[$f]) { keystoneLevel keystoneTime startTime endTime friendlyPlayers dungeonPulls { name encounterID kill startTime endTime } } masterData { actors { id gameID name type } abilities { gameID name icon } } } } }', at)).reportData.report;
   const fight = report.fights[0], who = report.masterData.actors.find((a: any) => a.type === 'Player' && a.name === p.name && fight.friendlyPlayers.includes(a.id));
   if (!who) throw new Error('A match\u2019s log could not be read. Search again to try the next one.');
   const names = new Map<number, string>(report.masterData.abilities.map((a: any) => [a.gameID, a.name])), scope = { ...at, s: who.id };
@@ -135,7 +135,8 @@ async function read(p: Pick, run: RunDetail): Promise<Rival> {
   const seconds = (fight.keystoneTime || fight.endTime - fight.startTime) / 1000, total = Math.max(own, (tables.reportData.report.damage.data.entries ?? []).reduce((n: number, e: any) => n + e.total, 0));
   if (total - own > total * 0.002) add(damage, PETS, total - own);
   const marks = spec.burst ? pressesOf(log.filter((x) => x.what === spec.burst!.aura).map((x) => x.t - fight.startTime / 1000)) : [];
-  const byButton = buttons.done(spec, new Map([...windows].map(([n, list]) => [n, list.map((w) => ({ start: since(w.start), end: w.end === null ? null : since(w.end) }))])), since(fight.endTime / 1000));
+  const bosses = (fight.dungeonPulls ?? []).filter((x: any) => x.encounterID > 0 && x.kill).map((x: any) => ({ boss: x.name, killed_at: Math.round((x.endTime - fight.startTime) / 1000), fight: Math.round((x.endTime - x.startTime) / 1000) }));
+  const byButton = buttons.done(spec, new Map([...windows].map(([n, list]) => [n, list.map((w) => ({ start: since(w.start), end: w.end === null ? null : since(w.end) }))])), since(fight.endTime / 1000), bosses);
   const shown = new Set([...(byButton?.names ?? []), ...(run.buttons?.names ?? [])]), icons: Record<string, string> = {};
   for (const a of report.masterData.abilities) { const n = plainName(a.name ?? ''); if (shown.has(n) && a.icon) icons[n] ??= String(a.icon).replace(/\.(jpg|png)$/, ''); }
   return {
@@ -147,6 +148,6 @@ async function read(p: Pick, run: RunDetail): Promise<Rival> {
     buttons: byButton && { ...byButton, mobs }, icons,
     casts: [...count].map(([ability, n]) => ({ ability, casts: n })).sort((a, b) => b.casts - a.casts).slice(0, 30),
     cooldowns: Object.keys(spec.cooldowns).map((ability) => ({ ability, used: pressesOf(log.filter((x) => x.what === ability).map((x) => x.t)).length })),
-    bosses: (fight.dungeonPulls ?? []).filter((x: any) => x.encounterID > 0 && x.kill).map((x: any) => ({ boss: x.name, killed_at: Math.round((x.endTime - fight.startTime) / 1000) })),
+    bosses,
   };
 }

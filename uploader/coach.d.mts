@@ -5,7 +5,7 @@ export const POTIONS: Set<string>;
 export function add<K>(map: Map<K, number>, key: K, n: number): void;
 export function coach(run: { log: Cast[]; buffs: Map<string, { start: number; end: number | null }[]>; end: number; casts: Map<string, number> }, spec: object): Coach;
 export function isItem(what: string, spec: object): boolean;
-export function buttonLog(): { press(t: number, what: string, stacks: number): void; hit(t: number, what: string, target: string, mob: number, amount: number): void; done(spec: object, buffs: Map<string, { start: number; end: number | null }[]>, end: number): Omit<Buttons, 'mobs'> | null };
+export function buttonLog(): { press(t: number, what: string, stacks: number): void; hit(t: number, what: string, target: string, mob: number, amount: number): void; done(spec: object, buffs: Map<string, { start: number; end: number | null }[]>, end: number, bosses: { killed_at: number; fight?: number }[]): Omit<Buttons, 'mobs'> | null };
 export const PETS: string;
 export const STEP: number;
 export function plainName(name: string): string;
