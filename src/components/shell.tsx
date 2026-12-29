@@ -5,8 +5,8 @@ import type { Toon } from '@/lib/stats';
 import type { Mode } from '@/lib/types';
 import { Icon, Logo, ToonMark } from './ui';
 
-type Props = { mode: Mode; season: Season; page: 'season' | 'overview' | 'compare' | 'rival' | 'friends'; toons: Toon[]; current?: string; children: React.ReactNode };
-const PAGES = [['season', '/season', 'Season'], ['overview', '/', 'Character'], ['compare', '/compare', 'Compare'], ['rival', '/rival', 'Rival'], ['friends', '/friends', 'Friends']] as const;
+type Props = { mode: Mode; season: Season; page: 'season' | 'overview' | 'report' | 'compare' | 'rival' | 'friends'; toons: Toon[]; current?: string; children: React.ReactNode };
+const PAGES = [['season', '/season', 'Season'], ['overview', '/', 'Character'], ['report', '/report', 'Report'], ['compare', '/compare', 'Compare'], ['rival', '/rival', 'Rival'], ['friends', '/friends', 'Friends']] as const;
 const ROLES = [['Healer', 'Healers'], ['Tank', 'Tanks'], ['DPS', 'DPS']] as const;
 
 export function Shell({ mode, season, page, toons, current, children }: Props) {
@@ -26,11 +26,11 @@ export function Shell({ mode, season, page, toons, current, children }: Props) {
           </nav>
           <nav aria-label="What to show" className="grid grid-cols-2 rounded-lg bg-abyss p-1 text-center max-lg:w-full lg:mx-2">
             {([['mplus', 'Mythic+'], ['raid', 'Raid']] as const).map(([m, label]) => (
-              <Link key={m} href={`${page === 'friends' ? '/friends' : m === 'raid' && page === 'rival' ? '/' : here}?mode=${m}${keep}`} aria-current={mode === m ? 'true' : undefined} className={tab(mode === m)}>{label}</Link>
+              <Link key={m} href={`${page === 'friends' ? '/friends' : m === 'raid' && (page === 'rival' || page === 'report') ? '/' : here}?mode=${m}${keep}`} aria-current={mode === m ? 'true' : undefined} className={tab(mode === m)}>{label}</Link>
             ))}
           </nav>
-          <nav aria-label="Pages" className="flex gap-1 max-lg:w-full max-lg:*:flex-1 max-lg:*:justify-center max-lg:*:gap-2 max-lg:*:px-2 max-sm:gap-0 max-sm:text-[0.875rem] max-sm:*:px-1.5 lg:flex-col">
-            {PAGES.filter(([id]) => mode === 'mplus' || (id !== 'rival' && id !== 'season')).map(([id, path, label]) => (
+          <nav aria-label="Pages" className="flex gap-1 max-lg:w-full max-lg:*:flex-1 max-lg:*:justify-center max-lg:*:gap-2 max-lg:*:px-2 max-sm:gap-0 max-sm:overflow-x-auto max-sm:text-[0.875rem] max-sm:*:px-2 lg:flex-col">
+            {PAGES.filter(([id]) => mode === 'mplus' || !['rival', 'season', 'report'].includes(id)).map(([id, path, label]) => (
               <Link key={id} href={`${path}?mode=${mode}${keep}`} aria-current={page === id ? 'page' : undefined} className={`flex items-center gap-3 rounded-lg px-3 py-2 font-medium transition-colors ${page === id ? 'bg-teal/12 text-teal' : 'text-dim hover:bg-raised/50 hover:text-ink'}`}><Icon name={id} className="size-4.5 max-sm:hidden" />{label}</Link>
             ))}
           </nav>

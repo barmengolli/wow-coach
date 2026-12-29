@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { gearLevel, isItem, packs } from './coach.mjs';
-import { fields, readLog, SPECS, timeOf } from './parser.mjs';
+import { fields, readLog, SPECS, timeOf, buildOf } from './parser.mjs';
 import { codeOf, scramble } from './party.mjs';
 
 const ME = 'Player-1-A,"Testy-Realm-US",0x511,0x80000000', PAL = 'Player-1-B,"Other-Realm-US",0x512,0x80000000', MOB = 'Creature-0-1,"Mob, the Big",0xa48,0x80000000';
@@ -112,4 +112,12 @@ test('chained packs are cut apart, and a boss stays one pull with its adds', () 
   const hits = [...beat('a1', 0, 20), ...beat('a2', 0, 21), ...beat('b1', 21, 40), ...beat('b2', 30, 41), ...beat('c1', 50, 100, 1000), ...beat('d1', 60, 65), ...beat('d2', 98, 100), ...beat('e1', 102, 115)].sort((x, y) => x.t - y.t);
   const cut = packs(hits, [[50, 100]]); assert.deepEqual(cut.map((p) => [p.from, p.to, [...p.mobs.values()].reduce((n, w) => n + w.size, 0)]), [[0, 21, 2], [21, 41, 2], [50, 100, 3], [102, 115, 1]]);
   assert.equal(cut.reduce((n, p) => n + p.amount, 0), hits.reduce((n, h) => n + h.amount, 0));
+});
+
+test('stats, talents and gear come out of the line written when a key begins', () => {
+  const b = buildOf('12/28/2026 17:08:39.188-7  COMBATANT_INFO,Player-1-A,0,270,2926,50956,637,0,0,0,0,1181,1181,1181,0,72,1620,1620,1620,167,1210,16,16,16,1629,263,[(103642,101799,1),(80950,101814,2)],(0,0,0,0),[(271483,334,(8017,0,0),(6652,12854),(240967,295)),(251234,341,(),(41,13668),(240900,295,240901,295)),(0,0,(),(),())],[Player-1-A,1235108,1],2,0,0,0');
+  assert.deepEqual(b.stats, { main: 2926, crit: 1181, haste: 1620, mastery: 1210, versatility: 16 });
+  assert.deepEqual(b.talents, [[101799, 1], [101814, 2]]);
+  assert.deepEqual(b.gear, [[0, 271483, 334, 8017, [240967]], [1, 251234, 341, 0, [240900, 240901]]]);
+  assert.equal(buildOf(''), null);
 });

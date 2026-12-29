@@ -2,7 +2,8 @@ import 'server-only';
 import { add, buttonLog, coach, enemyTimeline, gearLevel, isItem, NOT_PRESSED, PETS, plainName, POTIONS, pressesOf } from '@uploader/coach.mjs';
 import { parseSeason, specOf } from './game';
 import { getRival, saveRival } from './db';
-import type { Rival, RunDetail } from './types';
+import { namesFor } from './items';
+import type { Build, Rival, RunDetail } from './types';
 import { wcl } from './wcl';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -11,7 +12,7 @@ const slug = (s: string) => s.replace(/[^A-Za-z]/g, '');
 const keyOf = (p: { report: string; fight: number }) => `${p.report}:${p.fight}`;
 
 // Saved before the app kept as much as it does now, so the same rival is read once more.
-export const outdated = (rival: Rival, run: RunDetail) => !rival.timeline || (!!run.buttons && (rival.buttons ? rival.buttons.cut ?? 1 : 0) < (run.buttons.cut ?? 1));
+export const outdated = (rival: Rival, run: RunDetail) => !rival.timeline || (!!run.build && rival.build === undefined) || (!!run.buttons && (rival.buttons ? rival.buttons.cut ?? 1 : 0) < (run.buttons.cut ?? 1));
 
 // Finds someone of your spec who timed the same key in about the same time, with about the same gear, and did more damage.
 export async function findRival(run: RunDetail) {
@@ -25,6 +26,8 @@ export async function findRival(run: RunDetail) {
       const rival = await read(p, run);
       const other = run.cooldowns.filter((c) => c.used).some((c) => !rival.cooldowns.find((x) => x.ability === c.ability)?.used);
       if (other || rival.dps <= run.dps) continue; // plays a different build, or isn't ahead once counted your way
+      const names = await namesFor([run.build, rival.build]);
+      Object.assign(notes, { talents: rival.build?.talents.length ?? null, gear: rival.build?.gear.length ?? null, names: Object.keys(names.items).length, enchants: Object.keys(names.enchants).length });
       await saveRival({ run_id: run.id, rival, seen: [...seen, ...tried], notes });
       return;
     }
@@ -78,6 +81,21 @@ async function lookUpItemLevel(p: Pick) {
   return levelOfGear(me?.combatantInfo?.gear) ?? me?.maxItemLevel ?? null;
 }
 
+// Stats, talents and gear when the key began, in the same shape as your own logs give. The rest of the group only as specs.
+async function builds(at: { c: string; f: number }, who: number): Promise<{ build: Build | null; group: number[] }> {
+  const all = (await wcl('query($c:String!,$f:Int!){ reportData { report(code:$c) { events(dataType:CombatantInfo, fightIDs:[$f], limit:300) { data } } } }', at)).reportData.report.events.data as any[], first = new Map<number, any>();
+  for (const e of all ?? []) if (!first.has(e.sourceID)) first.set(e.sourceID, e);
+  const me = first.get(who), n = (x: any) => Number(x) || 0;
+  return {
+    group: [...first].filter(([id]) => id !== who).map(([, e]) => n(e.specID)).filter(Boolean),
+    build: me ? {
+      stats: { main: Math.max(n(me.strength), n(me.agility), n(me.intellect)), crit: n(me.critMelee ?? me.critSpell), haste: n(me.hasteMelee ?? me.hasteSpell), mastery: n(me.mastery), versatility: n(me.versatilityDamageDone) },
+      talents: (me.talentTree ?? []).map((t: any) => [n(t.id), n(t.rank)]),
+      gear: (me.gear ?? []).map((g: any, slot: number) => [slot, n(g?.id), n(g?.itemLevel), n(g?.permanentEnchant), (g?.gems ?? []).map((x: any) => n(x.id))]).filter((g: any) => g[1]),
+    } : null,
+  };
+}
+
 // Reads one player's key and counts it exactly like the log reader counts yours.
 async function read(p: Pick, run: RunDetail): Promise<Rival> {
   const spec = specOf(run.spec_id), at = { c: p.report, f: p.fight };
@@ -94,9 +112,9 @@ async function read(p: Pick, run: RunDetail): Promise<Rival> {
     }
     return out;
   };
-  const [tables, casts, hits] = await Promise.all([
+  const [tables, casts, hits, { build, group }] = await Promise.all([
     wcl('query($c:String!,$f:Int!,$s:Int!){ reportData { report(code:$c) { damage: table(dataType:DamageDone, fightIDs:[$f], sourceID:$s) deaths: table(dataType:Deaths, fightIDs:[$f], sourceID:$s) } } }', scope),
-    events('Casts'), events('DamageDone'),
+    events('Casts'), events('DamageDone'), builds(at, who.id).catch(() => ({ build: null, group: [] })),
   ]);
   // The buffs that matter: the resource, the burst cooldown, potions, and any trinket they pressed.
   const pressed = new Set(casts.map((e) => names.get(e.abilityGameID) ?? '')), items = [...pressed].filter((n) => n && !NOT_PRESSED.has(n) && (POTIONS.has(n) || isItem(n, spec)));
@@ -148,6 +166,6 @@ async function read(p: Pick, run: RunDetail): Promise<Rival> {
     buttons: byButton && { ...byButton, mobs }, icons,
     casts: [...count].map(([ability, n]) => ({ ability, casts: n })).sort((a, b) => b.casts - a.casts).slice(0, 30),
     cooldowns: Object.keys(spec.cooldowns).map((ability) => ({ ability, used: pressesOf(log.filter((x) => x.what === ability).map((x) => x.t)).length })),
-    bosses,
+    bosses, build, group,
   };
 }

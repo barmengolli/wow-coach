@@ -58,13 +58,15 @@ export const PETS = 'Pets and guardians';
 
 // How many different enemies you were hitting, and how hard, in every 5 seconds of a run.
 export const STEP = 5;
+// `sizes` adds up the slots by how many enemies were hit: [slots, enemies, damage in thousands] for each of these.
+export const SIZES = [1, 2, 4, 7, 11];
 export function enemyTimeline() {
   const slots = [];
   return {
     add(second, target, amount) { const i = Math.floor(second / STEP); if (i < 0 || i > 2000) return; const s = (slots[i] ??= { who: new Set(), damage: 0 }); s.who.add(target); s.damage += amount; },
     done(seconds, marks) {
       const n = Math.ceil(seconds / STEP), at = (i) => slots[i];
-      return { enemies: Array.from({ length: n }, (_, i) => at(i)?.who.size ?? 0), damage: Array.from({ length: n }, (_, i) => Math.round((at(i)?.damage ?? 0) / 1000)), marks: marks.map((m) => Math.round(m)) };
+      return { sizes: Object.values(slots).reduce((all, s) => { const x = all[SIZES.findLastIndex((from) => s.who.size >= from)]; x[0]++; x[1] += s.who.size; x[2] += s.damage / 1000; return all; }, SIZES.map(() => [0, 0, 0])).map((x) => x.map(Math.round)), enemies: Array.from({ length: n }, (_, i) => at(i)?.who.size ?? 0), damage: Array.from({ length: n }, (_, i) => Math.round((at(i)?.damage ?? 0) / 1000)), marks: marks.map((m) => Math.round(m)) };
     },
   };
 }

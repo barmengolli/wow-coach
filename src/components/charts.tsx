@@ -85,3 +85,32 @@ export function KeyColumns({ columns, what }: { columns: Column[]; what: string 
     </div>
   );
 }
+
+export type TrendPoint = { id: string; level: number; on: boolean; fair: number; dps: number; result: Run['result']; seconds: number; deaths: number; day: string; href: string };
+// One dot per key, oldest to newest, at its fair DPS. The faint tick is the DPS it really did. Keys of other levels are dimmed.
+export function KeyTrend({ points }: { points: TrendPoint[] }) {
+  const [ref, W] = useWidth(720), [hover, setHover] = useState<number | null>(null);
+  const H = 230, L = 48, R = 12, T = 14, B = 42, all = points.flatMap((p) => [p.fair, p.dps]), span = Math.max(...all) - Math.min(...all), step = [10, 20, 25, 50, 100, 200].map((x) => x * 1000).find((s) => span / s <= 4) ?? 500000;
+  const lo = Math.floor(Math.min(...all) / step) * step, hi = Math.max(lo + step, Math.ceil(Math.max(...all) / step) * step), slot = (W - L - R) / points.length;
+  const x = (i: number) => L + slot * (i + 0.5), y = (v: number) => H - B - ((v - lo) / (hi - lo)) * (H - B - T), on = points.flatMap((p, i) => (p.on ? [i] : [])), skip = Math.ceil(30 / slot), p = hover == null ? null : points[hover];
+  return (
+    <figure>
+      <div ref={ref} className="relative" onPointerLeave={() => setHover(null)} onPointerMove={(e) => { const i = Math.floor((e.clientX - e.currentTarget.getBoundingClientRect().left - L) / slot); setHover(i >= 0 && i < points.length ? i : null); }}>
+        <svg width={W} height={H} className="block max-w-full" role="group" aria-label="Fair DPS of each key, oldest first" fontSize="12" fill="var(--color-dim)">
+          {Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, i) => lo + i * step).map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="var(--color-line)" /><text x={L - 10} y={y(v) + 4} textAnchor="end">{Math.round(v / 1000)}k</text></g>)}
+          <polyline points={on.map((i) => `${x(i)},${y(points[i].fair)}`).join(' ')} fill="none" stroke="var(--color-teal)" strokeWidth="2.2" strokeLinejoin="round" />
+          {points.map((q, i) => (
+            <a key={q.id} href={q.href} aria-label={`+${q.level} on ${q.day}, ${Math.round(q.fair / 1000)}k fair DPS, ${q.result}`}><g opacity={q.on || hover === i ? 1 : 0.45}>
+              <rect x={L + slot * i} y={T} width={slot} height={H - T} fill="transparent" />
+              <line x1={x(i) - 6} x2={x(i) + 6} y1={y(q.dps)} y2={y(q.dps)} stroke="var(--color-azure)" strokeWidth="2" strokeLinecap="round" />
+              <circle cx={x(i)} cy={y(q.fair)} r={hover === i ? 7 : 5.5} fill={q.on ? 'var(--color-teal)' : 'var(--color-dim)'} stroke="var(--color-panel)" strokeWidth="2" />
+              {(i % skip === 0 || (skip === 1)) && <text x={x(i)} y={H - 20} textAnchor="middle" fill={q.on ? 'var(--color-ink)' : undefined}>+{q.level}</text>}
+              {(i === 0 || points[i - 1].day !== q.day) && slot >= 44 && <text x={x(i)} y={H - 4} textAnchor="middle">{q.day}</text>}
+            </g></a>))}
+        </svg>
+        {p && <Tip x={x(hover!)} width={W}><b className="font-semibold">+{p.level}</b><span className="float-right text-dim">{p.day}</span><br />{Math.round(p.fair / 1000)}k fair DPS<br /><span className="text-dim">{Math.round(p.dps / 1000)}k DPS in the key, {p.deaths} {p.deaths === 1 ? 'death' : 'deaths'}</span><br /><span style={{ color: fillOf(p.result) }}>{p.result}</span><span className="text-dim"> in {clock(p.seconds)}</span></Tip>}
+      </div>
+      <figcaption className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[0.8125rem] text-dim"><span className="inline-flex items-center gap-2"><i className="size-2.5 rounded-full bg-teal" />Fair DPS</span><span className="inline-flex items-center gap-2"><i className="h-0.5 w-3 bg-azure" />DPS in the key</span><span className="sm:ml-auto">Click a dot to open its report</span></figcaption>
+    </figure>
+  );
+}

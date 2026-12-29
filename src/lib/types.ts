@@ -19,6 +19,7 @@ export type Coach = {
   self_heals?: number;
   item_level?: number | null;
   stopped?: string[]; // enemy casts anyone in the group interrupted
+  sizes?: [number, number, number][]; // [5-second slots, enemies, damage in thousands] with 1, 2-3, 4-6, 7-10 and 11 or more enemies
 };
 
 export type Run = {
@@ -40,7 +41,11 @@ export type Timeline = { enemies: number[]; damage: number[]; marks: number[] };
 export type Press = [number, number, number, number, number];
 export type Pull = { from: number; to: number; amount: number; mobs: [number, number][] };
 export type Buttons = { cut?: number; names: string[]; presses: Press[]; moments: Record<string, [number, number][]>; pulls: Pull[]; mobs: Record<string, string> };
+// Stats, talents and gear when the key began. Talents are [entry, points], named in data/talents.json. Gear is [slot, item, item level, enchant, gems].
+export type Build = { stats: Record<'main' | 'crit' | 'haste' | 'mastery' | 'versatility', number>; talents: [number, number][]; gear: [number, number, number, number, number[]][] };
 export type RunDetail = Run & {
+  build?: Build | null;
+  party?: Member[] | null;
   casts: { ability: string; casts: number; per_minute: number }[];
   bosses: { boss: string; killed_at: number; fight?: number }[];
   damage: Damage[] | null;
@@ -49,5 +54,5 @@ export type RunDetail = Run & {
 };
 // A better run of the same key by someone else. Never holds their name.
 export type Rival = Pick<RunDetail, 'level' | 'seconds' | 'dps' | 'deaths' | 'resource_wasted' | 'bosses' | 'started_at'> & {
-  report: string; fight: number; coach: Coach; damage: Damage[]; timeline?: Timeline; buttons?: Buttons | null; icons?: Record<string, string>; casts: { ability: string; casts: number }[]; cooldowns: { ability: string; used: number }[];
+  report: string; fight: number; coach: Coach; damage: Damage[]; timeline?: Timeline; buttons?: Buttons | null; icons?: Record<string, string>; build?: Build | null; group?: number[]; casts: { ability: string; casts: number }[]; cooldowns: { ability: string; used: number }[];
 };

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { AutoForm } from '@/components/auto-form';
 import { Empty, Shell } from '@/components/shell';
+import { Builds } from '@/components/build';
 import { Reasons, SamePack } from '@/components/buttons';
 import { Group, type Row } from '@/components/side';
 import { Race } from '@/components/timeline';
@@ -106,6 +107,11 @@ function Versus({ run, rival, pull }: { run: RunDetail; rival: Rival; pull: numb
       </div>
 
       {(pulls || rival.bosses.length > 0) && <section className="panel"><Race key={run.id + rival.report} a={{ seconds: run.seconds, bosses: run.bosses, timeline: run.timeline }} b={{ seconds: rival.seconds, bosses: rival.bosses, timeline: rival.timeline }} names={['You', 'Rival']} burst={spec.burst?.aura} /></section>}
+
+      <section className="panel"><h2>Gear and talents</h2>
+        {run.build && rival.build ? <Builds a={{ name: 'You', build: run.build, group: run.party?.map((m) => m.spec_id) }} b={{ name: 'Rival', build: rival.build, group: rival.group }} />
+          : <p className="mt-2 max-w-2xl text-dim">{!run.build ? <>This key was sent before the app kept gear. Double-click <code className="text-ink">uploader\sync.cmd</code> on your PC.</> : rival.build === undefined ? 'This rival was saved before the app kept gear. Choose “Update this comparison” above.' : 'Warcraft Logs didn’t have this rival’s gear.'}</p>}
+      </section>
 
       {!pack && spec.kit && <section className="panel"><h2>Same pack, side by side</h2><p className="mt-2 max-w-2xl text-dim">{outdated(rival, run) ? 'This rival was saved before the app could tell packs apart. Choose “Update this comparison” above to read them again.' : run.buttons && run.buttons.cut === rival.buttons?.cut ? 'You two had no pack or boss in common.' : <>This key was sent before the app could tell packs apart. Double-click <code className="text-ink">uploader\sync.cmd</code> on your PC, then update this comparison.</>}</p></section>}
       {pack && <Pack packs={packs} chosen={packs.indexOf(pack)} run={run} rival={rival} />}

@@ -39,6 +39,7 @@ alter table public.runs add column if not exists damage jsonb; -- damage by abil
 alter table public.runs add column if not exists timeline jsonb; -- enemies hit and damage, every 5 seconds
 alter table public.runs add column if not exists party jsonb; -- who else was there: scrambled codes, spec, deaths, interrupts
 alter table public.runs add column if not exists buttons jsonb; -- every press and pull, for specs with a kit in specs.json
+alter table public.runs add column if not exists build jsonb; -- stats, talents and gear when it began
 create index if not exists runs_season_mode_started on public.runs (season, mode, started_at desc);
 
 -- Numbers from similar players, filled by the Warcraft Logs step.

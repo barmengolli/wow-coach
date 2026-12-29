@@ -6,7 +6,7 @@ import { add, buttonLog, coach, enemyTimeline, gearLevel, NOT_PRESSED, PETS, pla
 const load = (name) => JSON.parse(readFileSync(new URL(`../data/${name}.json`, import.meta.url), 'utf8'));
 export const SEASONS = load('seasons');
 export const SPECS = load('specs');
-export const VERSION = 10; // raise this when the summary changes, and the uploader reads the logs again
+export const VERSION = 11; // raise this when the summary changes, and the uploader reads the logs again
 export const SINCE = '20260818'; // the first day the newest VERSION changes anything, so older logs can be left alone
 
 
@@ -41,6 +41,18 @@ export function timeOf(stamp) {
   return day + (Number(h) - offset) * 3600e3 + Number(mi) * 60e3 + Math.round(Number(m[1]) * 1000);
 }
 
+// Stats, talents and gear as they were when the key or pull began.
+// gear: [slot, item, item level, enchant, gems]. talents: [entry, points], named in data/talents.json.
+export function buildOf(line) {
+  const m = /^.*?COMBATANT_INFO,[^,]+,([\d.,-]+),\[([^\]]*)\],\([^)]*\),\[(.*?)\],\[/.exec(line); if (!m) return null;
+  const n = m[1].split(',').map(Number), gear = [...m[3].matchAll(/\((\d+),(\d+),\(([^)]*)\),\([^)]*\),\(([^)]*)\)\)/g)];
+  return {
+    stats: { main: Math.max(n[1], n[2], n[4]), crit: n[9], haste: n[14], mastery: n[18], versatility: n[19] },
+    talents: [...m[2].matchAll(/\((\d+),(\d+),(\d+)\)/g)].map((t) => [Number(t[2]), Number(t[3])]),
+    gear: gear.map((g, slot) => [slot, Number(g[1]), Number(g[2]), Number(g[3].split(',')[0]) || 0, g[4].split(',').filter((_, i) => i % 2 === 0).map(Number).filter(Boolean)]).filter((g) => g[1]),
+  };
+}
+
 function itemLevel(line) {
   const from = line.indexOf('],('), to = line.indexOf(')],[', from); if (from < 0 || to < 0) return null;
   const items = [...line.slice(from, to).matchAll(/\(\d+,(\d+),\(/g)].map((m) => Number(m[1])); // (item, level, (enchants), ...
@@ -50,7 +62,7 @@ function itemLevel(line) {
 const seasonAt = (ms) => SEASONS.filter((s) => Date.parse(s.start) - 864e5 <= ms).at(-1) ?? null;
 
 function begin(mode, t, info) {
-  return { mode, t0: t, last: t, ...info, end: null, damage: 0, healing: 0, overhealing: 0, kicks: 0, who: new Map(), specs: new Map(), itemLevels: new Map(), damageBy: new Map(), timeline: enemyTimeline(), buttons: buttonLog(), mobs: new Map(), deaths: [], others: [], hits: [], fighting: new Set(), presses: [], casts: new Map(), castTimes: new Map(), gained: new Map(), lost: new Map(), aura: { stack: 0, paired: false, gained: 0, wasted: 0, before: 0, droppedAt: 0 }, log: [], buffs: new Map(), bosses: [], tanksDown: new Map(), stopped: new Set(), castBegan: new Map(), owners: new Map(), party: new Map() };
+  return { mode, t0: t, last: t, ...info, end: null, damage: 0, healing: 0, overhealing: 0, kicks: 0, who: new Map(), specs: new Map(), itemLevels: new Map(), builds: new Map(), damageBy: new Map(), timeline: enemyTimeline(), buttons: buttonLog(), mobs: new Map(), deaths: [], others: [], hits: [], fighting: new Set(), presses: [], casts: new Map(), castTimes: new Map(), gained: new Map(), lost: new Map(), aura: { stack: 0, paired: false, gained: 0, wasted: 0, before: 0, droppedAt: 0 }, log: [], buffs: new Map(), bosses: [], tanksDown: new Map(), stopped: new Set(), castBegan: new Map(), owners: new Map(), party: new Map() };
 }
 
 function finish(r, season) {
@@ -99,6 +111,7 @@ function finish(r, season) {
     wasted = all ? round((100 * lost) / all, 1) : null;
   }
 
+  const { sizes, ...timeline } = r.timeline.done(seconds, spec.burst ? pressesOf((r.castTimes.get(spec.burst.aura) ?? []).map((t) => (t - r.t0) / 1000)) : []);
   const limit = season.timers[r.activity];
   const result = r.mode === 'raid' ? (r.end.success ? 'Kill' : 'Wipe') : !r.end ? 'Not finished' : seconds <= limit * 60 ? 'Timed' : 'Over time';
   return {
@@ -110,11 +123,11 @@ function finish(r, season) {
     resource_wasted: wasted, overheal: spec.role === 'Healer' && r.healing ? round((100 * r.overhealing) / r.healing, 1) : null,
     kicks: r.kicks, deaths: r.deaths.length, early_deaths: r.deaths.filter((d) => d.t - r.t0 <= 90e3).length, group_deaths: r.others.length,
     death_log: r.deaths.map((d) => ({ second: Math.round((d.t - r.t0) / 1000), cause: d.cause, after_other: d.afterOther, ...deathDetail(d, r, spec) })),
-    cooldowns, casts: top(r.casts, 20).filter(([, n]) => n > 1).map(([ability, n]) => ({ ability, casts: n, per_minute: round(n / Math.max(combat / 60, 0.1), 2) })), bosses: r.bosses, coach: { ...coach({ log: r.log, buffs: r.buffs, end: r.last / 1000, casts: r.casts }, spec), item_level: r.itemLevels.get(guid) ?? null, stopped: [...r.stopped] },
+    cooldowns, casts: top(r.casts, 20).filter(([, n]) => n > 1).map(([ability, n]) => ({ ability, casts: n, per_minute: round(n / Math.max(combat / 60, 0.1), 2) })), bosses: r.bosses, coach: { ...coach({ log: r.log, buffs: r.buffs, end: r.last / 1000, casts: r.casts }, spec), item_level: r.itemLevels.get(guid) ?? null, stopped: [...r.stopped], sizes },
     damage: [...r.damageBy].map(([what, d]) => ({ what, ids: [...d.ids], amount: Math.round(d.amount) })).sort((a, b) => b.amount - a.amount).slice(0, 30),
     buttons: r.mode === 'mplus' ? buttons(r, spec) : null,
     party: [...r.specs].filter(([g]) => g !== guid && r.names.has(g)).map(([g, spec_id]) => { const [name, realm = ''] = r.names.get(g).split('-'), p = tally(r, g); return { guid: g, name, realm, spec_id, deaths: p.deaths, kicks: p.kicks }; }),
-    timeline: r.timeline.done(seconds, spec.burst ? pressesOf((r.castTimes.get(spec.burst.aura) ?? []).map((t) => (t - r.t0) / 1000)) : []),
+    timeline, build: buildOf(r.builds.get(guid) ?? ''),
   };
 }
 
@@ -207,7 +220,7 @@ export async function* readLog(path) {
       else { r.others.push(t); tally(r, f[5]).deaths++; }
       return;
     }
-    if (ev === 'COMBATANT_INFO') { const m = /^COMBATANT_INFO,(Player-[^,]+),(.*?),\[/.exec(line.slice(gap + 2)); if (m) { r.specs.set(m[1], Number(m[2].split(',').at(-1))); const level = itemLevel(line); if (level) r.itemLevels.set(m[1], level); } return; }
+    if (ev === 'COMBATANT_INFO') { const m = /^COMBATANT_INFO,(Player-[^,]+),(.*?),\[/.exec(line.slice(gap + 2)); if (m) { r.specs.set(m[1], Number(m[2].split(',').at(-1))); const level = itemLevel(line); if (level) r.itemLevels.set(m[1], level); if (!r.builds.has(m[1])) r.builds.set(m[1], line); } return; }
     if (ev === 'SPELL_RESURRECT') { r.tanksDown.delete(split()[5]); return; }
     // Enemy casts: when each began, and which ones anyone in the group has stopped.
     if (ev === 'SPELL_CAST_START' && line.startsWith('Creature-', comma + 1)) { r.castBegan.set(split()[10], at()); return; }

@@ -1,11 +1,14 @@
 import Link from 'next/link';
 import { AutoForm } from '@/components/auto-form';
+import { Builds } from '@/components/build';
+import { Progress } from '@/components/progress';
 import { Empty, Shell } from '@/components/shell';
 import { Group, type Row } from '@/components/side';
 import { Race } from '@/components/timeline';
 import { Result, ToonMark } from '@/components/ui';
 import { requireLogin } from '@/lib/auth';
 import { getRuns, listRuns } from '@/lib/db';
+import { fairness, scorable } from '@/lib/fair';
 import { clock, dateTime, dayOf, one, pct, thousands } from '@/lib/format';
 import { levelName, parseMode, parseSeason, specName, specOf, won } from '@/lib/game';
 import { known, review, toonKey, toons, type Known } from '@/lib/stats';
@@ -38,6 +41,10 @@ export default async function Compare({ searchParams }: { searchParams: Search }
   const b = found.find((r) => r.id === text(q.b) && r !== a) ?? (a && (done.find((r) => r !== a && toonKey(r) === toonKey(a) && r.level === a.level) ?? done.find((r) => r !== a && toonKey(r) === toonKey(a)) ?? recent.find((r) => r !== a)));
   const details = await getRuns([a?.id, b?.id].filter((x): x is string => !!x)), A = details.find((d) => d.id === a?.id), B = details.find((d) => d.id === b?.id);
 
+  // Progress is about one character at a time, so without a choice it is the one who last did this dungeon.
+  const who = toon || toonKey((level ? here.find((r) => r.level === level) : null) ?? here[0]), mine = runs.filter((r) => toonKey(r) === who), fair = raid ? null : fairness(runs);
+  const usual = new Map(fair ? people.map((t) => { const s = t.runs.filter(scorable); return [t.key, s.length >= 5 ? fair.against(s) : null] as const; }) : []);
+
   const href = (slot: 'a' | 'b', id: string) => {
     const pick = { a: a?.id ?? '', b: b?.id ?? '' }, other = slot === 'a' ? 'b' : 'a';
     if (pick[other] === id) pick[other] = pick[slot];
@@ -57,30 +64,31 @@ export default async function Compare({ searchParams }: { searchParams: Search }
       </AutoForm>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
+        {fair && <Progress runs={here.filter((r) => toonKey(r) === who)} mine={mine} level={level} fair={fair} season={season} />}
         <section className="panel">
           <h2>{found.length} {raid ? 'pull' : 'key'}{found.length === 1 ? '' : 's'}</h2>
           {found.length ? <>
             <p className="mt-0.5 mb-3 text-dim">Pick A and B to put two side by side.</p>
             <div className="max-h-[23rem] overflow-auto"><table className="table">
-              <thead className="sticky top-0 z-1 bg-panel"><tr><th>Compare</th><th className="left">Character</th><th>{raid ? 'Difficulty' : 'Level'}</th><th className="left">Result</th><th>Length</th><th>Damage/s</th><th>Deaths</th><th>Active</th><th>Started</th></tr></thead>
+              <thead className="sticky top-0 z-1 bg-panel"><tr><th>Compare</th><th className="left">Character</th><th>{raid ? 'Difficulty' : 'Level'}</th><th className="left">Result</th><th>Length</th><th>DPS</th>{!raid && <th>Fair DPS</th>}<th>Deaths</th><th>Active</th><th>Started</th></tr></thead>
               <tbody>{found.map((r) => (
                 <tr key={r.id}>
                   <td>{(['a', 'b'] as const).map((slot) => { const on = (slot === 'a' ? a : b)?.id === r.id; return <Link key={slot} href={href(slot, r.id)} scroll={false} aria-label={`Use as ${slot.toUpperCase()}`} aria-current={on ? 'true' : undefined} className={`mr-1.5 inline-grid size-7 place-items-center rounded-md border text-[0.8125rem] font-semibold transition-colors ${on ? (slot === 'a' ? 'border-teal bg-teal text-abyss' : 'border-azure bg-azure text-abyss') : 'border-line text-dim hover:border-azure hover:text-ink'}`}>{slot.toUpperCase()}</Link>; })}</td>
                   <td className="left"><span className="flex items-center gap-2.5"><ToonMark specId={r.spec_id} size="size-7" /><span className="font-medium">{r.character}</span></span></td>
-                  <td>{levelName(mode, r.level)}</td><td className="left"><Result result={r.result} /></td><td>{clock(r.seconds)}</td><td>{thousands(r.dps)}</td><td>{r.deaths}</td><td>{pct(r.active)}</td><td className="text-dim">{dateTime(r.started_at)}</td>
+                  <td>{levelName(mode, r.level)}</td><td className="left"><Result result={r.result} /></td><td>{clock(r.seconds)}</td><td>{thousands(r.dps)}</td>{!raid && <td>{thousands(usual.get(toonKey(r))?.dps(r) ?? null)}</td>}<td>{r.deaths}</td><td>{pct(r.active)}</td><td className="text-dim">{dateTime(r.started_at)}</td>
                 </tr>
               ))}</tbody>
             </table></div>
           </> : <p className="mt-2 text-dim">Nothing matches. Try another level or character.</p>}
         </section>
 
-        {A && B && <SideBySide a={A} b={B} facts={[A, B].map((r) => known(runs.filter((x) => toonKey(x) === toonKey(r)), runs))} />}
+        {A && B && <SideBySide a={A} b={B} build={A.build && B.build ? <Builds a={{ name: 'A', build: A.build }} b={{ name: 'B', build: B.build }} /> : null} facts={[A, B].map((r) => known(runs.filter((x) => toonKey(x) === toonKey(r)), runs))} />}
       </div>
     </Shell>
   );
 }
 
-function SideBySide({ a, b, facts }: { a: RunDetail; b: RunDetail; facts: Known[] }) {
+function SideBySide({ a, b, facts, build }: { a: RunDetail; b: RunDetail; facts: Known[]; build: React.ReactNode }) {
   const mode = a.mode, raid = mode === 'raid', same = toonKey(a) === toonKey(b), finished = a.result !== 'Not finished' && b.result !== 'Not finished';
   const row = (label: string, pick: (r: RunDetail) => number | null, show: (x: number | null) => string, dir: -1 | 0 | 1 = 0): Row => {
     const x = pick(a), y = pick(b), differs = x != null && y != null && show(x) !== show(y);
@@ -121,6 +129,7 @@ function SideBySide({ a, b, facts }: { a: RunDetail; b: RunDetail; facts: Known[
           {a.deaths + b.deaths > 0 && <div><h3 className="font-semibold">Your deaths</h3><div className="mt-3 grid grid-cols-2 gap-6">{[a, b].map((r, i) => <ul key={r.id} className={`space-y-1.5 ${i ? 'text-right' : ''}`}>{r.death_log.length ? r.death_log.map((d) => <li key={d.second}>{d.cause}<span className="block text-[0.8125rem] text-dim">at {clock(d.second)}{d.after_other ? ', after a teammate' : ''}</span><How d={d} run={r} facts={facts[i]} /></li>) : <li className="text-dim">None</li>}</ul>)}</div></div>}
         </div>
       </div>
+      {build && <div className="mt-9 border-t border-line/60 pt-7"><h2>Gear and talents</h2>{build}</div>}
     </section>
   );
 }
